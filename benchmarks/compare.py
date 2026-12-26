@@ -28,7 +28,7 @@ def git(*args: str) -> str:
                           text=True).stdout.strip()
 
 
-def run_once(tree: Path) -> tuple[dict[str, float], dict]:
+def run_once(tree: Path, analytics_too: bool) -> tuple[dict[str, float], dict]:
     env = {**os.environ, "BENCH_CELERY_BROKER_URL": "", "PYTHONDONTWRITEBYTECODE": "1"}
 
     def sh(*cmd: str) -> None:
@@ -51,9 +51,10 @@ def run_once(tree: Path) -> tuple[dict[str, float], dict]:
     try:
         start()
         sh(sys.executable, "benchmarks/bench_ingest.py", "--label", "cmp", "--mode", "inline",
-           "--reps", "1", "--single-concurrency", "8", "--batch-concurrency", "1",
+           "--reps", "1", "--single-concurrency", "8", "--batch-concurrency", "1", "4",
            "--batches-per-client", "8")
-        sh(sys.executable, "benchmarks/bench_analytics.py", "--label", "cmp", "--hits", "100")
+        if analytics_too:
+            sh(sys.executable, "benchmarks/bench_analytics.py", "--label", "cmp", "--hits", "100")
     finally:
         sh(*COMPOSE, "down", "-v")
 
@@ -62,18 +63,21 @@ def run_once(tree: Path) -> tuple[dict[str, float], dict]:
     def load(name: str) -> dict:
         return json.loads((out / f"{name}.json").read_text())
 
-    single = load("single_ingest_inline")["results"][0]["median_of_runs"]
-    batch = load("batch_ingest_inline")["results"][0]["median_of_runs"]
-    analytics = load("analytics_summary")
+    single_doc = load("single_ingest_inline")
+    single = single_doc["results"][0]["median_of_runs"]
     metrics = {
         "single_c8_requests_per_s": single["requests_per_s"],
         "single_c8_p95_ms": single["p95_ms"],
-        "batch500_c1_events_per_s": batch["events_per_s"],
     }
-    for row in analytics["results"]:
-        name = f"summary_miss_{row['window_hours']}h_p50_ms"
-        metrics[name] = row["miss"]["latency_ms"]["p50"]
-    return metrics, analytics["environment"]
+    for row in load("batch_ingest_inline")["results"]:
+        prefix = f"batch500_c{row['concurrency']}"
+        metrics[f"{prefix}_events_per_s"] = row["median_of_runs"]["events_per_s"]
+        metrics[f"{prefix}_p50_ms"] = row["median_of_runs"]["p50_ms"]
+    if analytics_too:
+        for row in load("analytics_summary")["results"]:
+            name = f"summary_miss_{row['window_hours']}h_p50_ms"
+            metrics[name] = row["miss"]["latency_ms"]["p50"]
+    return metrics, single_doc["environment"]
 
 
 def main() -> None:
@@ -82,6 +86,7 @@ def main() -> None:
     p.add_argument("--head", default="HEAD")
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--label", required=True, help="written to benchmarks/results/<label>.json")
+    p.add_argument("--skip-analytics", action="store_true")
     a = p.parse_args()
 
     commits = {"base": git("rev-parse", a.base), "head": git("rev-parse", a.head)}
@@ -96,7 +101,7 @@ def main() -> None:
         for i in range(a.rounds):
             # Swap the order each round so neither side always runs second.
             for side in ("base", "head") if i % 2 == 0 else ("head", "base"):
-                metrics, env = run_once(trees[side])
+                metrics, env = run_once(trees[side], not a.skip_analytics)
                 runs[side].append(metrics)
                 print(side, metrics, flush=True)
 
