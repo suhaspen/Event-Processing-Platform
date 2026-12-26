@@ -28,8 +28,10 @@ def git(*args: str) -> str:
                           text=True).stdout.strip()
 
 
-def run_once(tree: Path, analytics_too: bool) -> tuple[dict[str, float], dict]:
-    env = {**os.environ, "BENCH_CELERY_BROKER_URL": "", "PYTHONDONTWRITEBYTECODE": "1"}
+def run_once(tree: Path, mode: str, analytics_too: bool) -> tuple[dict[str, float], dict]:
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    if mode == "inline":
+        env["BENCH_CELERY_BROKER_URL"] = ""
 
     def sh(*cmd: str) -> None:
         done = subprocess.run(cmd, cwd=tree, env=env, capture_output=True, text=True)
@@ -50,7 +52,7 @@ def run_once(tree: Path, analytics_too: bool) -> tuple[dict[str, float], dict]:
 
     try:
         start()
-        sh(sys.executable, "benchmarks/bench_ingest.py", "--label", "cmp", "--mode", "inline",
+        sh(sys.executable, "benchmarks/bench_ingest.py", "--label", "cmp", "--mode", mode,
            "--reps", "1", "--single-concurrency", "8", "--batch-concurrency", "1", "4",
            "--batches-per-client", "8")
         if analytics_too:
@@ -63,13 +65,13 @@ def run_once(tree: Path, analytics_too: bool) -> tuple[dict[str, float], dict]:
     def load(name: str) -> dict:
         return json.loads((out / f"{name}.json").read_text())
 
-    single_doc = load("single_ingest_inline")
+    single_doc = load(f"single_ingest_{mode}")
     single = single_doc["results"][0]["median_of_runs"]
     metrics = {
         "single_c8_requests_per_s": single["requests_per_s"],
         "single_c8_p95_ms": single["p95_ms"],
     }
-    for row in load("batch_ingest_inline")["results"]:
+    for row in load(f"batch_ingest_{mode}")["results"]:
         prefix = f"batch500_c{row['concurrency']}"
         metrics[f"{prefix}_events_per_s"] = row["median_of_runs"]["events_per_s"]
         metrics[f"{prefix}_p50_ms"] = row["median_of_runs"]["p50_ms"]
@@ -86,6 +88,7 @@ def main() -> None:
     p.add_argument("--head", default="HEAD")
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--label", required=True, help="written to benchmarks/results/<label>.json")
+    p.add_argument("--mode", choices=["inline", "celery"], default="inline")
     p.add_argument("--skip-analytics", action="store_true")
     a = p.parse_args()
 
@@ -101,7 +104,7 @@ def main() -> None:
         for i in range(a.rounds):
             # Swap the order each round so neither side always runs second.
             for side in ("base", "head") if i % 2 == 0 else ("head", "base"):
-                metrics, env = run_once(trees[side], not a.skip_analytics)
+                metrics, env = run_once(trees[side], a.mode, not a.skip_analytics)
                 runs[side].append(metrics)
                 print(side, metrics, flush=True)
 
@@ -120,7 +123,7 @@ def main() -> None:
         }
     doc = {
         "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "commits": commits, "rounds": a.rounds, "environment": env,
+        "commits": commits, "mode": a.mode, "rounds": a.rounds, "environment": env,
         "summary": summary, "runs": runs,
     }
     path = REPO / "benchmarks" / "results" / f"{a.label}.json"
