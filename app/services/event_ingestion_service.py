@@ -77,19 +77,8 @@ class EventIngestionService:
         )
         if created:
             self._run_processors(row)
-            if self._analytics is not None and not defer_cache_invalidation:
-                settings = get_settings()
-                if settings.celery_broker_url:
-                    import app.workers.celery_app  # noqa: F401  # registers default Celery app
-                    from app.workers.tasks import post_ingestion_analytics_task
-
-                    post_ingestion_analytics_task.delay(self._user_id)
-                    logger.info(
-                        "enqueued post_ingestion_analytics_task",
-                        extra={"event_id": row.id, "component": "ingestion"},
-                    )
-                else:
-                    self._analytics.invalidate_cache()
+            if not defer_cache_invalidation:
+                self._refresh_analytics()
         elif data.idempotency_key:
             logger.info(
                 "idempotent replay event_id=%s key=%s",
@@ -101,12 +90,23 @@ class EventIngestionService:
         return IngestResult(record=row, newly_created=created)
 
     def ingest_batch(self, batch: EventBatchCreate) -> List[IngestResult]:
-        out: List[IngestResult] = []
-        n = len(batch.events)
-        for i, item in enumerate(batch.events):
-            last = i == n - 1
-            out.append(self.ingest_one(item, defer_cache_invalidation=not last))
+        out = [self.ingest_one(item, defer_cache_invalidation=True) for item in batch.events]
+        if any(r.newly_created for r in out):
+            self._refresh_analytics()
         return out
+
+    def _refresh_analytics(self) -> None:
+        """Drop this user's cached aggregates, via Celery when it is configured."""
+        if self._analytics is None:
+            return
+        if not get_settings().celery_broker_url:
+            self._analytics.invalidate_cache()
+            return
+        import app.workers.celery_app  # noqa: F401  # registers default Celery app
+        from app.workers.tasks import post_ingestion_analytics_task
+
+        post_ingestion_analytics_task.delay(self._user_id)
+        logger.info("enqueued post_ingestion_analytics_task", extra={"component": "ingestion"})
 
     def _run_processors(self, row: EventRecord) -> None:
         ctx = ProcessingContext(
