@@ -29,4 +29,6 @@ volume, and deletes it afterwards. The rate limit is raised only there, through
   from the same machine only; these are not capacity estimates.
 - Percentiles are nearest-rank over successful requests. Failures are counted separately.
 - Headline figures are the median of the runs; every run is kept in the JSON.
+- `results/phase3/outbox.json` includes up to 0.5 s of poll wait in each drain. Later drain
+  figures do not, so the two are not comparable.
 - `client_cpu_cores` near 1.0 means the Python load generator limited the result.

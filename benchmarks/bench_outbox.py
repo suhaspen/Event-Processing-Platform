@@ -9,7 +9,13 @@ import common
 
 
 def drain(events: int) -> dict:
-    """Queue ``events`` in one commit, then time one worker until the outbox is empty."""
+    """
+    Queue ``events`` in one commit, then time one worker from its first commit to its last.
+
+    Timing from the first commit leaves out the worker's wait for its next poll, which is
+    random and as long as a small drain. Progress is read from the counters because
+    counting a large outbox would compete with the worker.
+    """
     common.reset()
     with common.db() as conn, conn.cursor() as cur:
         cur.execute(
@@ -23,13 +29,16 @@ def drain(events: int) -> dict:
             """,
             (events,),
         )
-        start = time.perf_counter()
-        while common.outbox_depth():
-            time.sleep(0.05)
-        wall = time.perf_counter() - start
-    if common.processed_count() != events:
+    while not (first := common.processed_count()):
+        time.sleep(0.01)
+    start = time.perf_counter()
+    while (done := common.processed_count()) < events:
+        time.sleep(0.01)
+    wall = time.perf_counter() - start
+    if done != events or common.outbox_depth():
         raise RuntimeError("counter does not match the events processed")
-    return {"events": events, "wall_s": round(wall, 2), "events_per_s": round(events / wall, 1)}
+    return {"events": events, "wall_s": round(wall, 2),
+            "events_per_s": round((events - first) / wall, 1)}
 
 
 def delay(api_key: str, *, concurrency: int, pause_s: float, duration_s: float) -> dict:
