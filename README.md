@@ -91,7 +91,6 @@ Tests use SQLite + dependency overrides (processors disabled, Redis optional, au
 - **Idempotency:** application-level check; concurrent duplicate keys can still race without a DB uniqueness constraint.
 - **Cache invalidation:** `SCAN` on `analytics:*` is simple but can be expensive at very large key counts.
 - **Blocking handlers:** route handlers are sync; heavy work is partially offloaded via **Celery** when configured.
-- **Requirements:** some packages (`slowapi`, `boto3`, `xgboost`, etc.) remain optional/future use.
 
 ## Post-ingestion processors
 
