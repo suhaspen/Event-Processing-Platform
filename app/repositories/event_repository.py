@@ -98,12 +98,18 @@ class EventRepository:
             )
         return out
 
-    def get_by_id(self, event_id: int) -> Optional[EventRecord]:
-        return self._session.get(EventRecord, event_id)
+    def get_by_id(self, event_id: int, *, user_id: int) -> Optional[EventRecord]:
+        """Return the event only if ``user_id`` owns it."""
+        return self._session.scalars(
+            select(EventRecord).where(
+                EventRecord.id == event_id, EventRecord.user_id == user_id
+            )
+        ).one_or_none()
 
     def list_events(
         self,
         *,
+        user_id: int,
         event_type: Optional[str] = None,
         source: Optional[str] = None,
         since: Optional[datetime] = None,
@@ -113,7 +119,7 @@ class EventRepository:
     ) -> Tuple[List[EventRecord], int]:
         base = select(EventRecord)
         count_base = select(func.count()).select_from(EventRecord)
-        filters = []
+        filters = [EventRecord.user_id == user_id]
         if event_type:
             filters.append(EventRecord.event_type == event_type)
         if source:
@@ -134,23 +140,24 @@ class EventRepository:
         items = list(self._session.scalars(stmt).all())
         return items, total
 
-    def count_since(self, since: datetime) -> int:
+    def count_since(self, since: datetime, *, user_id: int) -> int:
         q = select(func.count()).select_from(EventRecord).where(
-            EventRecord.occurred_at >= since
+            EventRecord.user_id == user_id, EventRecord.occurred_at >= since
         )
         return int(self._session.scalar(q) or 0)
 
     def aggregate_counts_by_type(
-        self, since: datetime
+        self, since: datetime, *, user_id: int
     ) -> List[Tuple[str, int]]:
         stmt = (
             select(EventRecord.event_type, func.count(EventRecord.id))
-            .where(EventRecord.occurred_at >= since)
+            .where(EventRecord.user_id == user_id, EventRecord.occurred_at >= since)
             .group_by(EventRecord.event_type)
             .order_by(func.count(EventRecord.id).desc())
         )
         return list(self._session.execute(stmt).all())
 
     def count_all(self) -> int:
+        """Events across all users; for operational metrics only."""
         q = select(func.count()).select_from(EventRecord)
         return int(self._session.scalar(q) or 0)

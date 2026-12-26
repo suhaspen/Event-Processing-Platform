@@ -39,13 +39,6 @@ def get_redis_optional() -> Optional[redis.Redis]:
         return None
 
 
-def get_analytics_service(db: DBSessionDep) -> AnalyticsService:
-    """
-    Analytics read service with Redis-backed caching when available.
-    """
-    return AnalyticsService(db, redis_client=get_redis_client())
-
-
 def get_current_user(
     db: DBSessionDep,
     credentials: HTTPAuthorizationCredentials = Depends(HTTPBearer(auto_error=False)),
@@ -73,6 +66,15 @@ def get_current_api_user(request: Request, db: DBSessionDep) -> User:
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
     return user
+
+
+def get_analytics_service(
+    db: DBSessionDep, user: User = Depends(get_current_api_user)
+) -> AnalyticsService:
+    """
+    The caller's analytics, with Redis-backed caching when available.
+    """
+    return AnalyticsService(db, user_id=user.id, redis_client=get_redis_client())
 
 
 def rate_limiter(

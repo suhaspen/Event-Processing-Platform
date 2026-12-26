@@ -9,13 +9,15 @@ from app.schemas.analytics import AnalyticsByType, AnalyticsSummary
 
 
 class AnalyticsSnapshotRepository:
-    """Persistence for computed analytics roll-ups (append-only snapshots)."""
+    """Persistence for one user's computed analytics roll-ups (append-only snapshots)."""
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, *, user_id: int) -> None:
         self._session = session
+        self._user_id = user_id
 
     def save_from_summary(self, summary: AnalyticsSummary) -> AnalyticsSnapshotRecord:
         row = AnalyticsSnapshotRecord(
+            user_id=self._user_id,
             snapshot_kind="summary",
             window_hours=summary.window_hours,
             window_start=summary.window_start,
@@ -29,6 +31,7 @@ class AnalyticsSnapshotRepository:
 
     def save_from_by_type(self, data: AnalyticsByType) -> AnalyticsSnapshotRecord:
         row = AnalyticsSnapshotRecord(
+            user_id=self._user_id,
             snapshot_kind="by_type",
             window_hours=data.window_hours,
             window_start=data.window_start,
@@ -43,6 +46,7 @@ class AnalyticsSnapshotRepository:
     def list_recent(self, *, limit: int = 50) -> Sequence[AnalyticsSnapshotRecord]:
         q = (
             self._session.query(AnalyticsSnapshotRecord)
+            .filter(AnalyticsSnapshotRecord.user_id == self._user_id)
             .order_by(AnalyticsSnapshotRecord.created_at.desc())
             .limit(limit)
         )

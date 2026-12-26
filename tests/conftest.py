@@ -66,8 +66,10 @@ def _test_app_db() -> Generator[None, None, None]:
 
     app.dependency_overrides[deps.get_current_api_user] = _user
 
-    def _analytics(db: Session = Depends(get_db)) -> AnalyticsService:
-        return AnalyticsService(db, redis_client=None)
+    def _analytics(
+        db: Session = Depends(get_db), user: User = Depends(deps.get_current_api_user)
+    ) -> AnalyticsService:
+        return AnalyticsService(db, user_id=user.id, redis_client=None)
 
     app.dependency_overrides[deps.get_analytics_service] = _analytics
     app.dependency_overrides[deps.get_processor_chain] = lambda: []

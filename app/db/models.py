@@ -5,6 +5,7 @@ from datetime import datetime
 from sqlalchemy import JSON, Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String, func, literal, text
 
 from app.db.session import Base
+from app.models import user  # noqa: F401  - foreign keys below need the users table registered
 
 # Sentinel for UNIQUE index: real user ids are positive FKs; NULL user_id maps here.
 _IDEMPOTENCY_USER_SCOPE_SENTINEL = -1
@@ -65,6 +66,8 @@ class AnalyticsSnapshotRecord(Base):
     __tablename__ = "analytics_snapshots"
 
     id = Column(Integer, primary_key=True, index=True)
+    # NULL only on rows from before snapshots had owners; those mix users and are never served.
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     snapshot_kind = Column(String(32), nullable=False, index=True)
     window_hours = Column(Float, nullable=False)
     window_start = Column(DateTime, nullable=False)
@@ -73,3 +76,5 @@ class AnalyticsSnapshotRecord(Base):
     unique_event_types = Column(Integer, nullable=True)
     counts_by_type = Column(JSON, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    __table_args__ = (Index("ix_analytics_snapshots_user_created", "user_id", "created_at"),)

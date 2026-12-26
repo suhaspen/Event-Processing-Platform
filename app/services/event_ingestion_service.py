@@ -83,7 +83,7 @@ class EventIngestionService:
                     import app.workers.celery_app  # noqa: F401  # registers default Celery app
                     from app.workers.tasks import post_ingestion_analytics_task
 
-                    post_ingestion_analytics_task.delay()
+                    post_ingestion_analytics_task.delay(self._user_id)
                     logger.info(
                         "enqueued post_ingestion_analytics_task",
                         extra={"event_id": row.id, "component": "ingestion"},

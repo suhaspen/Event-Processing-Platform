@@ -16,19 +16,19 @@ logger = logging.getLogger(__name__)
 _ANALYTICS_KEY_PREFIX = "analytics:"
 
 
-def invalidate_analytics_cache_remote(client: redis.Redis) -> None:
+def invalidate_analytics_cache_remote(client: redis.Redis, user_id: int) -> None:
     """
-    Delete cached aggregate keys (used by API workers and Celery tasks).
+    Delete one user's cached aggregate keys (used by API workers and Celery tasks).
 
     Raises redis.RedisError on failure so callers can retry.
     """
-    for key in client.scan_iter(f"{_ANALYTICS_KEY_PREFIX}*"):
+    for key in client.scan_iter(f"{_ANALYTICS_KEY_PREFIX}{user_id}:*"):
         client.delete(key)
 
 
-def run_post_ingestion_analytics_maintenance() -> None:
+def run_post_ingestion_analytics_maintenance(user_id: int) -> None:
     """
-    Invalidate aggregates then pre-warm common windows (DB + Redis).
+    Invalidate one user's aggregates then pre-warm common windows (DB + Redis).
 
     Intended for Celery; uses a fresh DB session and shared Redis client.
     """
@@ -36,7 +36,7 @@ def run_post_ingestion_analytics_maintenance() -> None:
     from app.services.redis_client import get_redis_client
 
     r = get_redis_client()
-    invalidate_analytics_cache_remote(r)
+    invalidate_analytics_cache_remote(r, user_id)
     logger.info(
         "post_ingestion_analytics maintenance: cache invalidated",
         extra={"component": "analytics_maintenance"},
@@ -55,7 +55,7 @@ def run_post_ingestion_analytics_maintenance() -> None:
 
     db = SessionLocal()
     try:
-        svc = AnalyticsService(db, redis_client=r)
+        svc = AnalyticsService(db, user_id=user_id, redis_client=r)
         for wh in windows:
             svc.summary(wh)
             svc.by_type(wh)
@@ -80,7 +80,7 @@ def run_post_ingestion_analytics_maintenance() -> None:
 
 class AnalyticsService:
     """
-    Read-side analytics with Redis caching and PostgreSQL snapshot persistence
+    One user's read-side analytics with Redis caching and PostgreSQL snapshot persistence
     for computed roll-ups (written on cache miss).
     """
 
@@ -88,10 +88,12 @@ class AnalyticsService:
         self,
         session,
         *,
+        user_id: int,
         redis_client: Optional[redis.Redis] = None,
     ) -> None:
         self._repo = EventRepository(session)
-        self._snapshots = AnalyticsSnapshotRepository(session)
+        self._snapshots = AnalyticsSnapshotRepository(session, user_id=user_id)
+        self._user_id = user_id
         self._redis = redis_client
         self._settings = get_settings()
 
@@ -123,12 +125,12 @@ class AnalyticsService:
         if self._redis is None:
             return
         try:
-            invalidate_analytics_cache_remote(self._redis)
+            invalidate_analytics_cache_remote(self._redis, self._user_id)
         except redis.RedisError as exc:
             logger.warning("redis invalidate failed: %s", exc)
 
     def summary(self, window_hours: float) -> AnalyticsSummary:
-        cache_key = f"analytics:summary:{window_hours}"
+        cache_key = f"{_ANALYTICS_KEY_PREFIX}{self._user_id}:summary:{window_hours}"
         raw = self._cache_get(cache_key)
         if raw:
             data = AnalyticsSummary.model_validate_json(raw)
@@ -136,8 +138,8 @@ class AnalyticsService:
 
         end = self._now()
         start = end - timedelta(hours=window_hours)
-        rows = self._repo.aggregate_counts_by_type(start)
-        total = self._repo.count_since(start)
+        rows = self._repo.aggregate_counts_by_type(start, user_id=self._user_id)
+        total = self._repo.count_since(start, user_id=self._user_id)
         counts: List[TypeCount] = [
             TypeCount(event_type=et, count=c) for et, c in rows
         ]
@@ -161,7 +163,7 @@ class AnalyticsService:
         return out
 
     def by_type(self, window_hours: float) -> AnalyticsByType:
-        cache_key = f"analytics:by_type:{window_hours}"
+        cache_key = f"{_ANALYTICS_KEY_PREFIX}{self._user_id}:by_type:{window_hours}"
         raw = self._cache_get(cache_key)
         if raw:
             data = AnalyticsByType.model_validate_json(raw)
@@ -169,7 +171,7 @@ class AnalyticsService:
 
         end = self._now()
         start = end - timedelta(hours=window_hours)
-        rows = self._repo.aggregate_counts_by_type(start)
+        rows = self._repo.aggregate_counts_by_type(start, user_id=self._user_id)
         counts = [TypeCount(event_type=et, count=c) for et, c in rows]
         out = AnalyticsByType(
             window_hours=window_hours,

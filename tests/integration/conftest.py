@@ -101,8 +101,10 @@ def pg_client(_test_app_db, pg_sessions, redis_client) -> TestClient:
         with pg_sessions() as db:
             yield db
 
-    def _analytics(db: Session = Depends(get_db)) -> AnalyticsService:
-        return AnalyticsService(db, redis_client=redis_client)
+    def _analytics(
+        db: Session = Depends(get_db), user: User = Depends(deps.get_current_api_user)
+    ) -> AnalyticsService:
+        return AnalyticsService(db, user_id=user.id, redis_client=redis_client)
 
     app.dependency_overrides[get_db] = _get_db
     app.dependency_overrides[deps.get_analytics_service] = _analytics

@@ -80,12 +80,12 @@ def analytics_by_type(
 def list_analytics_snapshots(
     db: DBSessionDep,
     api_key: str = Security(APIKeyHeaderDep),
-    _: User = Depends(get_current_api_user),
+    user: User = Depends(get_current_api_user),
     limit: int = 20,
 ) -> AnalyticsSnapshotListResponse:
     """Read persisted aggregate snapshots (no Redis)."""
     limit = max(1, min(limit, 100))
-    repo = AnalyticsSnapshotRepository(db)
+    repo = AnalyticsSnapshotRepository(db, user_id=user.id)
     rows = repo.list_recent(limit=limit)
     return AnalyticsSnapshotListResponse(
         items=[AnalyticsSnapshotOut.model_validate(r) for r in rows],

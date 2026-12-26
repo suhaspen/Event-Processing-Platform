@@ -17,9 +17,9 @@ logger = logging.getLogger(__name__)
     max_retries=5,
     name="app.workers.tasks.post_ingestion_analytics_task",
 )
-def post_ingestion_analytics_task(self) -> str:
+def post_ingestion_analytics_task(self, user_id: int) -> str:
     """
-    Invalidate analytics cache and pre-warm configured windows after new events.
+    Invalidate one user's analytics cache and pre-warm configured windows after new events.
 
     Retries on Redis / broker I/O failures with exponential backoff.
     """
@@ -30,7 +30,7 @@ def post_ingestion_analytics_task(self) -> str:
         extra={"component": "celery", "task_id": self.request.id},
     )
     try:
-        run_post_ingestion_analytics_maintenance()
+        run_post_ingestion_analytics_maintenance(user_id)
     except Exception as exc:
         logger.exception(
             "celery task post_ingestion_analytics failed: %s",

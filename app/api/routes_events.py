@@ -162,10 +162,10 @@ def get_event(
     event_id: int,
     db: DBSessionDep,
     api_key: str = Security(APIKeyHeaderDep),
-    _: User = Depends(get_current_api_user),
+    user: User = Depends(get_current_api_user),
 ) -> EventOut:
     repo = EventRepository(db)
-    row = repo.get_by_id(event_id)
+    row = repo.get_by_id(event_id, user_id=user.id)
     if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -182,7 +182,7 @@ def get_event(
 def list_events(
     db: DBSessionDep,
     api_key: str = Security(APIKeyHeaderDep),
-    _: User = Depends(get_current_api_user),
+    user: User = Depends(get_current_api_user),
     event_type: str | None = None,
     source: str | None = None,
     since: datetime | None = None,
@@ -194,6 +194,7 @@ def list_events(
     offset = max(0, offset)
     repo = EventRepository(db)
     items, total = repo.list_events(
+        user_id=user.id,
         event_type=event_type,
         source=source,
         since=to_naive_utc(since) if since else None,
