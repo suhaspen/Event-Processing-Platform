@@ -1,0 +1,174 @@
+{
+  "benchmark": "batch_ingest_inline",
+  "environment": {
+    "recorded_at": "2026-12-26T02:39:03+00:00",
+    "commit": "f673de18b7a01f602a68638637c20ee7b2158a57",
+    "uncommitted_changes": false,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "logical_cpus": 4,
+    "memory_gb": 15.7,
+    "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "postgres": "16.16 (Debian 16.16-1.pgdg13+1)",
+    "synchronous_commit": "on",
+    "redis": "7.4.12",
+    "topology": "client, API (1 uvicorn process), workers, Postgres and Redis share one machine"
+  },
+  "config": {
+    "mode": "inline",
+    "reps": 3,
+    "starting_rows": 0,
+    "note": "every event has a unique idempotency key; tables are emptied before each run",
+    "batch_size": 500,
+    "batches_per_client": 5
+  },
+  "results": [
+    {
+      "concurrency": 1,
+      "median_of_runs": {
+        "requests_per_s": 13.8,
+        "p50_ms": 61.71,
+        "failed_total": 0,
+        "events_per_s": 6906.1
+      },
+      "runs": [
+        {
+          "wall_s": 0.385,
+          "ok": 5,
+          "failed": 0,
+          "statuses": {
+            "200": 5
+          },
+          "requests_per_s": 13.0,
+          "latency_ms": {
+            "p50": 64.51,
+            "p95": 115.6,
+            "p99": 115.6,
+            "max": 115.6
+          },
+          "client_cpu_cores": 0.04,
+          "celery_backlog_at_end": 0,
+          "outbox_backlog_at_end": 2100,
+          "rows_added": 2500,
+          "rows_match_responses": true,
+          "events_per_s": 6493.5
+        },
+        {
+          "wall_s": 0.362,
+          "ok": 5,
+          "failed": 0,
+          "statuses": {
+            "200": 5
+          },
+          "requests_per_s": 13.8,
+          "latency_ms": {
+            "p50": 61.71,
+            "p95": 106.59,
+            "p99": 106.59,
+            "max": 106.59
+          },
+          "client_cpu_cores": 0.04,
+          "celery_backlog_at_end": 0,
+          "outbox_backlog_at_end": 1300,
+          "rows_added": 2500,
+          "rows_match_responses": true,
+          "events_per_s": 6906.1
+        },
+        {
+          "wall_s": 0.359,
+          "ok": 5,
+          "failed": 0,
+          "statuses": {
+            "200": 5
+          },
+          "requests_per_s": 13.9,
+          "latency_ms": {
+            "p50": 59.57,
+            "p95": 106.64,
+            "p99": 106.64,
+            "max": 106.64
+          },
+          "client_cpu_cores": 0.04,
+          "celery_backlog_at_end": 0,
+          "outbox_backlog_at_end": 600,
+          "rows_added": 2500,
+          "rows_match_responses": true,
+          "events_per_s": 6963.8
+        }
+      ]
+    },
+    {
+      "concurrency": 4,
+      "median_of_runs": {
+        "requests_per_s": 20.2,
+        "p50_ms": 191.47,
+        "failed_total": 0,
+        "events_per_s": 10090.8
+      },
+      "runs": [
+        {
+          "wall_s": 0.991,
+          "ok": 20,
+          "failed": 0,
+          "statuses": {
+            "200": 20
+          },
+          "requests_per_s": 20.2,
+          "latency_ms": {
+            "p50": 191.94,
+            "p95": 238.24,
+            "p99": 251.32,
+            "max": 251.32
+          },
+          "client_cpu_cores": 0.08,
+          "celery_backlog_at_end": 0,
+          "outbox_backlog_at_end": 7000,
+          "rows_added": 10000,
+          "rows_match_responses": true,
+          "events_per_s": 10090.8
+        },
+        {
+          "wall_s": 0.979,
+          "ok": 20,
+          "failed": 0,
+          "statuses": {
+            "200": 20
+          },
+          "requests_per_s": 20.4,
+          "latency_ms": {
+            "p50": 190.31,
+            "p95": 218.29,
+            "p99": 241.61,
+            "max": 241.61
+          },
+          "client_cpu_cores": 0.08,
+          "celery_backlog_at_end": 0,
+          "outbox_backlog_at_end": 6100,
+          "rows_added": 10000,
+          "rows_match_responses": true,
+          "events_per_s": 10214.5
+        },
+        {
+          "wall_s": 0.995,
+          "ok": 20,
+          "failed": 0,
+          "statuses": {
+            "200": 20
+          },
+          "requests_per_s": 20.1,
+          "latency_ms": {
+            "p50": 191.47,
+            "p95": 226.21,
+            "p99": 236.25,
+            "max": 236.25
+          },
+          "client_cpu_cores": 0.07,
+          "celery_backlog_at_end": 0,
+          "outbox_backlog_at_end": 4100,
+          "rows_added": 10000,
+          "rows_match_responses": true,
+          "events_per_s": 10050.3
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "benchmark": "analytics_summary",
+  "environment": {
+    "recorded_at": "2026-12-26T02:42:36+00:00",
+    "commit": "f673de18b7a01f602a68638637c20ee7b2158a57",
+    "uncommitted_changes": false,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "logical_cpus": 4,
+    "memory_gb": 15.7,
+    "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "postgres": "16.16 (Debian 16.16-1.pgdg13+1)",
+    "synchronous_commit": "on",
+    "redis": "7.4.12",
+    "topology": "client, API (1 uvicorn process), workers, Postgres and Redis share one machine"
+  },
+  "config": {
+    "table_rows": 1000000,
+    "spread_days": 30,
+    "concurrency": 1,
+    "users": 1,
+    "event_types": 20,
+    "note": "Postgres buffers warm; Redis cache cleared per miss"
+  },
+  "results": [
+    {
+      "window_hours": 24,
+      "rows_in_window": 33328,
+      "miss": {
+        "samples": 30,
+        "latency_ms": {
+          "p50": 19.91,
+          "p95": 23.03,
+          "p99": 23.5,
+          "max": 23.5
+        }
+      },
+      "hit": {
+        "samples": 500,
+        "latency_ms": {
+          "p50": 3.45,
+          "p95": 4.05,
+          "p99": 4.46,
+          "max": 4.92
+        }
+      }
+    },
+    {
+      "window_hours": 744,
+      "rows_in_window": 1000000,
+      "miss": {
+        "samples": 30,
+        "latency_ms": {
+          "p50": 111.58,
+          "p95": 117.03,
+          "p99": 117.37,
+          "max": 117.37
+        }
+      },
+      "hit": {
+        "samples": 500,
+        "latency_ms": {
+          "p50": 3.29,
+          "p95": 3.92,
+          "p99": 4.38,
+          "max": 5.17
+        }
+      }
+    }
+  ]
+}
