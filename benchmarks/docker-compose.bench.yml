@@ -6,19 +6,19 @@ services:
     container_name: epp-bench-postgres
     environment:
       POSTGRES_DB: event_platform_bench
-    ports: !override ["55432:5432"]
+    ports: !override ["15432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d event_platform_bench"]
   redis:
     container_name: epp-bench-redis
-    ports: !override ["56379:6379"]
+    ports: !override ["16379:6379"]
   migrate:
     container_name: epp-bench-migrate
     environment:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/event_platform_bench
   api:
     container_name: epp-bench-api
-    ports: !override ["58000:8000"]
+    ports: !override ["18000:8000"]
     environment:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/event_platform_bench
       RATE_LIMIT_REQUESTS_PER_WINDOW: "1000000000"

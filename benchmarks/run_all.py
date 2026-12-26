@@ -22,7 +22,7 @@ def up(celery: bool) -> None:
     deadline = time.time() + 60
     while time.time() < deadline:
         try:
-            urllib.request.urlopen("http://127.0.0.1:58000/api/v1/health/ready", timeout=2)
+            urllib.request.urlopen("http://127.0.0.1:18000/api/v1/health/ready", timeout=2)
             return
         except OSError:
             time.sleep(0.5)

@@ -20,12 +20,12 @@ import psycopg2
 import redis
 
 REPO = Path(__file__).resolve().parent.parent
-HOST, PORT = "127.0.0.1", int(os.getenv("BENCH_API_PORT", "58000"))
+HOST, PORT = "127.0.0.1", int(os.getenv("BENCH_API_PORT", "18000"))
 DSN = os.getenv(
     "BENCH_DSN",
-    "postgresql://postgres:postgres@127.0.0.1:55432/event_platform_bench",
+    "postgresql://postgres:postgres@127.0.0.1:15432/event_platform_bench",
 )
-REDIS_PORT = int(os.getenv("BENCH_REDIS_PORT", "56379"))
+REDIS_PORT = int(os.getenv("BENCH_REDIS_PORT", "16379"))
 CACHE_DB, BROKER_DB, RESULT_DB = 0, 1, 2
 API = "/api/v1"
 
