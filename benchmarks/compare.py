@@ -28,7 +28,7 @@ def git(*args: str) -> str:
                           text=True).stdout.strip()
 
 
-def run_once(tree: Path, mode: str, analytics_too: bool) -> tuple[dict[str, float], dict]:
+def run_once(tree: Path, mode: str, analytics_too: bool, drains: list[int]) -> tuple[dict[str, float], dict]:
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     if mode == "inline":
         env["BENCH_CELERY_BROKER_URL"] = ""
@@ -57,6 +57,9 @@ def run_once(tree: Path, mode: str, analytics_too: bool) -> tuple[dict[str, floa
            "--batches-per-client", "8")
         if analytics_too:
             sh(sys.executable, "benchmarks/bench_analytics.py", "--label", "cmp", "--hits", "100")
+        for events in drains:
+            sh(sys.executable, "benchmarks/bench_outbox.py", "--label", f"cmp/drain{events}",
+               "--reps", "1", "--events", str(events))
     finally:
         sh(*COMPOSE, "down", "-v")
 
@@ -79,6 +82,9 @@ def run_once(tree: Path, mode: str, analytics_too: bool) -> tuple[dict[str, floa
         for row in load("analytics_summary")["results"]:
             name = f"summary_miss_{row['window_hours']}h_p50_ms"
             metrics[name] = row["miss"]["latency_ms"]["p50"]
+    for events in drains:
+        name = f"outbox_drain_{events}_events_per_s"
+        metrics[name] = load(f"drain{events}/outbox")["results"]["median_drain_events_per_s"]
     return metrics, single_doc["environment"]
 
 
@@ -90,6 +96,8 @@ def main() -> None:
     p.add_argument("--label", required=True, help="written to benchmarks/results/<label>.json")
     p.add_argument("--mode", choices=["inline", "celery"], default="inline")
     p.add_argument("--skip-analytics", action="store_true")
+    p.add_argument("--drain", type=int, nargs="*", default=[], metavar="EVENTS",
+                   help="also time one outbox worker clearing backlogs of these sizes")
     a = p.parse_args()
 
     commits = {"base": git("rev-parse", a.base), "head": git("rev-parse", a.head)}
@@ -104,7 +112,7 @@ def main() -> None:
         for i in range(a.rounds):
             # Swap the order each round so neither side always runs second.
             for side in ("base", "head") if i % 2 == 0 else ("head", "base"):
-                metrics, env = run_once(trees[side], a.mode, not a.skip_analytics)
+                metrics, env = run_once(trees[side], a.mode, not a.skip_analytics, a.drain)
                 runs[side].append(metrics)
                 print(side, metrics, flush=True)
 
