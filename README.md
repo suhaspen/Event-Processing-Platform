@@ -110,7 +110,6 @@ CI runs both sets against service containers.
 ## Limitations / future work
 
 - **Idempotency:** the unique index guarantees one row per user and key, even for simultaneous requests. A replay returns the original event and does not check that the payload matches.
-- **Overlapping batches:** concurrent batches that share idempotency keys in a different order can deadlock; PostgreSQL aborts one and it returns 500. Nothing is partially written, so retrying is safe.
 - **Stale analytics:** a read that starts before an ingest commits can still cache the old totals just after invalidation. They last at most `ANALYTICS_CACHE_TTL_SECONDS`.
 - **Old timestamps:** `occurred_at` values sent with a UTC offset before the conversion fix were stored without it, and cannot be corrected because the offset was not kept.
 - **`/metrics`** is unauthenticated and reports the total event count across users.

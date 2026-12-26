@@ -131,7 +131,6 @@ def ingest_events_batch(
     deduped = sum(1 for r in results if not r.newly_created)
     out_items: List[EventOut] = []
     for ir in results:
-        db.refresh(ir.record)
         out_items.append(
             _event_to_out(
                 ir.record,

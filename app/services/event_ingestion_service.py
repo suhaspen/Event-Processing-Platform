@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.models import EventRecord
 from app.processing.event_normalizer import EventNormalizer
-from app.repositories.event_repository import EventRepository
+from app.repositories.event_repository import EventRepository, NewEvent
 from app.repositories.processor_result_repository import ProcessorResultRepository
 from app.schemas.events import EventBatchCreate, EventCreate
 from app.services.analytics_service import AnalyticsService
@@ -83,7 +83,19 @@ class EventIngestionService:
         return IngestResult(record=row, newly_created=created)
 
     def ingest_batch(self, batch: EventBatchCreate) -> List[IngestResult]:
-        return [self.ingest_one(item) for item in batch.events]
+        rows = []
+        for item in batch.events:
+            event_type, source, payload, occurred_at = EventNormalizer.normalize(item)
+            rows.append(NewEvent(event_type, source, payload, occurred_at, item.idempotency_key))
+
+        results = [
+            IngestResult(record=row, newly_created=created)
+            for row, created in self._repo.insert_batch(rows, user_id=self._user_id)
+        ]
+        for r in results:
+            if r.newly_created:
+                self._run_processors(r.record)
+        return results
 
     def refresh_analytics(self, results: Sequence[IngestResult]) -> None:
         """

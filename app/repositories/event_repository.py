@@ -1,13 +1,26 @@
 from __future__ import annotations
 
-from datetime import datetime
-from typing import List, Optional, Sequence, Tuple
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal_column, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import EventRecord
+from app.db.models import IDEMPOTENCY_USER_SCOPE_SENTINEL, EventRecord
+
+
+@dataclass(frozen=True)
+class NewEvent:
+    """A normalized event that has not been stored yet."""
+
+    event_type: str
+    source: Optional[str]
+    payload: dict
+    occurred_at: datetime
+    idempotency_key: Optional[str] = None
 
 
 class EventRepository:
@@ -78,24 +91,84 @@ class EventRepository:
 
         return row, True
 
-    def insert_many(
-        self,
-        rows: Sequence[
-            Tuple[str, Optional[str], dict, datetime, Optional[int], Optional[str]]
-        ],
+    def insert_batch(
+        self, rows: Sequence[NewEvent], *, user_id: Optional[int]
     ) -> List[Tuple[EventRecord, bool]]:
-        out: List[Tuple[EventRecord, bool]] = []
-        for event_type, source, payload, occurred_at, user_id, idem in rows:
-            out.append(
-                self.insert(
-                    event_type=event_type,
-                    source=source,
-                    payload=payload,
-                    occurred_at=occurred_at,
-                    user_id=user_id,
-                    idempotency_key=idem,
-                )
+        """
+        Persist many events for one user; returns ``(row, created)`` in input order.
+
+        On PostgreSQL this takes at most three statements, whatever the batch size, and the
+        returned rows are detached: reading them after commit does not query again.
+        """
+        if self._session.get_bind().dialect.name != "postgresql":
+            return [self.insert(**vars(r), user_id=user_id) for r in rows]
+
+        # The first event with a given key is the one stored; later ones are duplicates.
+        first_index: Dict[str, int] = {}
+        for i, r in enumerate(rows):
+            if r.idempotency_key:
+                first_index.setdefault(r.idempotency_key, i)
+        candidates = [
+            i for i, r in enumerate(rows)
+            if not r.idempotency_key or first_index[r.idempotency_key] == i
+        ]
+
+        # Reserve ids up front. RETURNING gives only the inserted rows, in no documented
+        # order, so events without a key could not otherwise be matched to their row.
+        ids = self._session.scalars(
+            text(
+                "SELECT nextval(pg_get_serial_sequence('events', 'id')::regclass) "
+                "FROM generate_series(1, :n)"
+            ),
+            {"n": len(candidates)},
+        ).all()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        new = {
+            i: EventRecord(id=id_, **vars(rows[i]), user_id=user_id, created_at=now)
+            for i, id_ in zip(candidates, sorted(ids))
+        }
+
+        # Every transaction inserts keys in the same order. Otherwise two batches sharing
+        # keys can each hold one the other is waiting for, and deadlock.
+        in_lock_order = sorted(new.values(), key=lambda e: e.idempotency_key or "")
+        stmt = (
+            insert(EventRecord.__table__)
+            .on_conflict_do_nothing(
+                index_elements=[
+                    func.coalesce(
+                        EventRecord.user_id, literal_column(str(IDEMPOTENCY_USER_SCOPE_SENTINEL))
+                    ),
+                    EventRecord.idempotency_key,
+                ],
+                index_where=EventRecord.idempotency_key.is_not(None),
             )
+            .returning(EventRecord.__table__.c.id)
+        )
+        columns = [c.name for c in EventRecord.__table__.columns]
+        inserted = set(
+            self._session.scalars(
+                stmt, [{c: getattr(e, c) for c in columns} for e in in_lock_order]
+            )
+        )
+
+        by_key = {e.idempotency_key: e for e in new.values() if e.id in inserted}
+        lost = [k for k in first_index if k not in by_key]
+        if lost:
+            # A new statement sees rows committed by whichever transaction won the key.
+            for e in self._session.scalars(
+                select(EventRecord).where(
+                    EventRecord.user_id == user_id, EventRecord.idempotency_key.in_(lost)
+                )
+            ):
+                self._session.expunge(e)
+                by_key[e.idempotency_key] = e
+
+        out: List[Tuple[EventRecord, bool]] = []
+        for i, r in enumerate(rows):
+            if i in new and new[i].id in inserted:
+                out.append((new[i], True))
+            else:
+                out.append((by_key[r.idempotency_key], False))
         return out
 
     def get_by_id(self, event_id: int, *, user_id: int) -> Optional[EventRecord]:

@@ -8,7 +8,7 @@ from app.db.session import Base
 from app.models import user  # noqa: F401  - foreign keys below need the users table registered
 
 # Sentinel for UNIQUE index: real user ids are positive FKs; NULL user_id maps here.
-_IDEMPOTENCY_USER_SCOPE_SENTINEL = -1
+IDEMPOTENCY_USER_SCOPE_SENTINEL = -1
 
 
 class EventRecord(Base):
@@ -33,7 +33,7 @@ class EventRecord(Base):
     __table_args__ = (
         Index(
             "ux_events_user_idem_scope",
-            func.coalesce(user_id, literal(_IDEMPOTENCY_USER_SCOPE_SENTINEL)),
+            func.coalesce(user_id, literal(IDEMPOTENCY_USER_SCOPE_SENTINEL)),
             idempotency_key,
             unique=True,
             sqlite_where=text("idempotency_key IS NOT NULL"),

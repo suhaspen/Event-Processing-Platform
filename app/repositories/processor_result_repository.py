@@ -27,8 +27,8 @@ class ProcessorResultRepository:
             output_json=output,
             message=message,
         )
+        # Not flushed: the commit writes all of a batch's results in one statement.
         self._session.add(row)
-        self._session.flush()
         return row
 
     def list_for_event(self, event_id: int) -> List[EventProcessorResult]:
