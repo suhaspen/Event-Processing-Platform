@@ -76,7 +76,7 @@ def pg_sessions(pg_engine) -> sessionmaker:
         db.execute(
             text(
                 "TRUNCATE users, events, event_processor_results, analytics_snapshots, "
-                "event_outbox, event_counters "
+                "event_outbox, event_counters, outbox_outcomes "
                 "RESTART IDENTITY CASCADE"
             )
         )

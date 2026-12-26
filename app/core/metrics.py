@@ -19,18 +19,10 @@ HTTP_DURATION = Histogram(
 ANALYTICS_CACHE = Counter(
     "analytics_cache_requests_total", "Analytics cache lookups by API reads", ["result"]
 )
-OUTBOX_EVENTS = Counter(
-    "outbox_events_total",
-    "Events handled by this outbox worker process. lease_expired means another worker "
-    "claimed the event and never finished it, usually because it crashed.",
-    ["outcome"],
-)
 
-# Create every series up front, so the first increment is visible to rate().
+# rate() misses a series' first increment, so create the ones we know about up front.
 for _result in ("hit", "miss"):
     ANALYTICS_CACHE.labels(_result)
-for _outcome in ("processed", "retried", "dead_lettered", "lease_expired"):
-    OUTBOX_EVENTS.labels(_outcome)
 
 
 class PrometheusMiddleware:
@@ -60,4 +52,5 @@ class PrometheusMiddleware:
             route = getattr(scope.get("route"), "path", "unmatched")
             method = scope["method"] if scope["method"] in _KNOWN_METHODS else "OTHER"
             HTTP_DURATION.labels(method, route).observe(time.perf_counter() - start)
+            HTTP_REQUESTS.labels(method, route, 500)  # exists before the first error does
             HTTP_REQUESTS.labels(method, route, status).inc()

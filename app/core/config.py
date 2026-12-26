@@ -91,9 +91,6 @@ class Settings(BaseSettings):
     outbox_backoff_cap_seconds: float = 300
     outbox_poll_seconds: float = 0.5
 
-    # Port for the worker's own Prometheus metrics; 0 disables it
-    outbox_metrics_port: int = 0
-
     # If set, GET /metrics requires "Authorization: Bearer <token>"
     metrics_token: Optional[str] = None
 

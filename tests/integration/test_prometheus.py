@@ -29,11 +29,6 @@ def _requests(route: str, status: int, method: str = "GET") -> float:
     return REGISTRY.get_sample_value("http_requests_total", labels) or 0
 
 
-def _outcomes() -> dict[str, float]:
-    names = ("processed", "retried", "dead_lettered", "lease_expired")
-    return {n: REGISTRY.get_sample_value("outbox_events_total", {"outcome": n}) for n in names}
-
-
 def test_requests_are_labelled_by_route_template(pg_client) -> None:
     template = "/api/v1/events/{event_id}"
     before = _requests(template, 404), _requests("unmatched", 404)
@@ -56,6 +51,13 @@ def test_unhandled_errors_count_as_500(pg_client, monkeypatch) -> None:
     client = TestClient(app, raise_server_exceptions=False)
     assert client.get(route, headers=OWNER).status_code == 500
     assert _requests(route, 500) == before + 1
+
+
+def test_error_series_exists_before_the_first_error(pg_client) -> None:
+    """Otherwise rate() has no earlier sample and the first burst of errors shows as zero."""
+    pg_client.get("/api/v1/health/live")
+    labels = {"method": "GET", "route": "/api/v1/health/live", "status": "500"}
+    assert REGISTRY.get_sample_value("http_requests_total", labels) == 0
 
 
 def test_cache_hits_and_misses_are_counted(pg_client) -> None:
@@ -84,7 +86,7 @@ def test_outbox_gauges_come_from_the_database(pg_client, pg_engine) -> None:
     assert 90 <= _sample(body, "outbox_oldest_pending_age_seconds") < 100
 
 
-def test_worker_outcomes(pg_sessions, pg_engine) -> None:
+def test_worker_outcomes(pg_client, pg_sessions, pg_engine) -> None:
     class Bad(BaseProcessor):
         name = "bad"
 
@@ -97,16 +99,17 @@ def test_worker_outcomes(pg_sessions, pg_engine) -> None:
         for t in ("ok", "bad", "ok"):
             EventIngestionService(db, user_id=1).ingest_one(EventCreate(event_type=t))
         db.commit()
-    before = _outcomes()
     worker = OutboxWorker(pg_sessions, [Bad()], OutboxConfig(max_attempts=3, backoff_base_seconds=0))
     worker.claim(retries=False, limit=1)  # crash: event 1 is claimed and never finished
     with pg_engine.begin() as conn:
         conn.execute(text("UPDATE event_outbox SET available_at = now() WHERE event_id = 1"))
     while worker.run_once():
         pass
-    assert {k: v - before[k] for k, v in _outcomes().items()} == {
-        "processed": 2, "retried": 2, "dead_lettered": 1, "lease_expired": 1,
-    }
+    body = pg_client.get("/metrics").text
+    assert {
+        o: _sample(body, f'outbox_events_total{{outcome="{o}"}}')
+        for o in ("retried", "dead_lettered", "lease_expired")
+    } == {"retried": 2, "dead_lettered": 1, "lease_expired": 1}
 
 
 def test_metrics_token(pg_client, monkeypatch) -> None:

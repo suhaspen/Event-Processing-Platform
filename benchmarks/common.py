@@ -87,7 +87,7 @@ def reset() -> None:
         time.sleep(1.5)  # let the worker finish any task it already holds
         cur.execute(
             "TRUNCATE events, event_processor_results, analytics_snapshots, event_outbox, "
-            "event_counters RESTART IDENTITY CASCADE"
+            "event_counters, outbox_outcomes RESTART IDENTITY CASCADE"
         )
         cur.execute("CHECKPOINT")
     redis.Redis(port=REDIS_PORT, db=CACHE_DB).flushdb()

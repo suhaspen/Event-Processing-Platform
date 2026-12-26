@@ -90,6 +90,18 @@ class EventCounter(Base):
     processed = Column(BigInteger, nullable=False)
 
 
+class OutboxOutcome(Base):
+    """
+    Totals of what went wrong with claimed events. Kept here, not in worker memory, so
+    they are exact across worker crashes. Successes are in ``EventCounter``.
+    """
+
+    __tablename__ = "outbox_outcomes"
+
+    outcome = Column(String(32), primary_key=True)
+    total = Column(BigInteger, nullable=False)
+
+
 class AnalyticsSnapshotRecord(Base):
     """
     Persisted materialization of a computed analytics view (audit + cold recovery).

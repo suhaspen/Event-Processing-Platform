@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from app.schemas.events import EventBatchCreate
 from app.services.event_ingestion_service import EventIngestionService
+from tests.integration.crash_worker import CONFIG
 
 REPO = Path(__file__).resolve().parents[2]
 WORKERS = 4
@@ -89,6 +90,7 @@ def test_every_event_is_processed_once_or_dead_lettered(pg_sessions, pg_engine, 
             text("SELECT count(*) FROM event_outbox WHERE last_error LIKE 'worker crashed%'")
         ).scalar_one()
         counters = rows("SELECT event_type, processed FROM event_counters")
+        outcomes = rows("SELECT outcome, total FROM outbox_outcomes")
         total = conn.execute(text("SELECT count(*) FROM events")).scalar_one()
 
     print(f"kills={kills} crashes={crashes} events={total} dead={dead} counters={counters}")
@@ -102,3 +104,8 @@ def test_every_event_is_processed_once_or_dead_lettered(pg_sessions, pg_engine, 
     assert counters == {"ok": EVENTS["ok"], "flaky": EVENTS["flaky"]}
     processed = EVENTS["ok"] + EVENTS["flaky"]
     assert results == {"ingestion_counters": processed, "hostile": processed}
+    # Monitoring totals survive the crashes too.
+    assert outcomes["dead_lettered"] == EVENTS["poison"] + EVENTS["killer"]
+    # Every attempt but the first starts from an expired lease or a recorded retry.
+    assert outcomes["lease_expired"] >= EVENTS["killer"] * (CONFIG.max_attempts - 1)
+    assert outcomes["retried"] >= EVENTS["poison"]

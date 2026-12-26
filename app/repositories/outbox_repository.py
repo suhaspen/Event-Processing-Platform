@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence
 
 from sqlalchemy import insert, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.db.models import EventOutbox
+from app.db.models import EventOutbox, OutboxOutcome
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,24 @@ class OutboxRepository:
         for event_id, dead_at in rows:
             status[event_id] = "pending" if dead_at is None else "dead_lettered"
         return status
+
+    def count_outcomes(self, counts: Mapping[str, int]) -> None:
+        """Add to the totals. Sorted, so workers updating the same rows cannot deadlock."""
+        rows = [{"outcome": o, "total": n} for o, n in sorted(counts.items()) if n]
+        if not rows:
+            return
+        stmt = pg_insert(OutboxOutcome.__table__)
+        self._session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["outcome"],
+                set_={"total": OutboxOutcome.total + stmt.excluded.total},
+            ),
+            rows,
+        )
+
+    def outcomes(self) -> Dict[str, int]:
+        found = dict(self._session.execute(select(OutboxOutcome.outcome, OutboxOutcome.total)).all())
+        return {o: found.get(o, 0) for o in ("retried", "lease_expired", "dead_lettered")}
 
     def stats(self) -> OutboxStats:
         row = self._session.execute(
