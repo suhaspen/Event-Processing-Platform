@@ -24,6 +24,9 @@ services:
       RATE_LIMIT_REQUESTS_PER_WINDOW: "1000000000"
       # An empty value disables Celery (inline cache invalidation).
       CELERY_BROKER_URL: ${BENCH_CELERY_BROKER_URL-redis://redis:6379/1}
+  outbox-worker:
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/event_platform_bench
   worker:
     container_name: epp-bench-worker
     healthcheck:

@@ -86,7 +86,8 @@ def reset() -> None:
         redis.Redis(port=REDIS_PORT, db=BROKER_DB).delete("celery", "unacked", "unacked_index")
         time.sleep(1.5)  # let the worker finish any task it already holds
         cur.execute(
-            "TRUNCATE events, event_processor_results, analytics_snapshots RESTART IDENTITY CASCADE"
+            "TRUNCATE events, event_processor_results, analytics_snapshots, event_outbox, "
+            "event_counters RESTART IDENTITY CASCADE"
         )
         cur.execute("CHECKPOINT")
     redis.Redis(port=REDIS_PORT, db=CACHE_DB).flushdb()
@@ -99,10 +100,30 @@ def queue_depth() -> int:
     return r.llen("celery") + r.hlen("unacked")
 
 
-def count_events() -> int:
+def _scalar(sql: str) -> int:
     with db() as conn, conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM events")
-        return cur.fetchone()[0]
+        cur.execute(sql)
+        return int(cur.fetchone()[0])
+
+
+def outbox_depth() -> int:
+    return _scalar("SELECT count(*) FROM event_outbox")
+
+
+def processed_count() -> int:
+    return _scalar("SELECT coalesce(sum(processed), 0) FROM event_counters")
+
+
+def wait_for_outbox(timeout_s: float = 120) -> None:
+    deadline = time.monotonic() + timeout_s
+    while outbox_depth():
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"outbox still holds {outbox_depth()} events")
+        time.sleep(0.1)
+
+
+def count_events() -> int:
+    return _scalar("SELECT count(*) FROM events")
 
 
 def percentile(values: list[float], pct: float) -> float | None:
@@ -242,7 +263,7 @@ def environment() -> dict[str, Any]:
         "postgres": pg,
         "synchronous_commit": sync_commit,
         "redis": redis.Redis(port=REDIS_PORT).info("server")["redis_version"],
-        "topology": "client, API (1 uvicorn process), worker, Postgres and Redis share one machine",
+        "topology": "client, API (1 uvicorn process), workers, Postgres and Redis share one machine",
     }
 
 

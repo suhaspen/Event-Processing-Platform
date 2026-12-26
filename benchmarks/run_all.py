@@ -44,6 +44,7 @@ def main() -> None:
         up(celery=True)
         bench("bench_ingest.py", "--label", a.label, "--mode", "celery")
         bench("bench_idempotency.py", "--label", a.label)
+        bench("bench_outbox.py", "--label", a.label)
         bench("bench_analytics.py", "--label", a.label)
     finally:
         if not a.keep:

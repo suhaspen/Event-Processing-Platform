@@ -39,6 +39,7 @@ def scenario(api_key: str, reps: int, batch_size: int | None, **load) -> dict:
         before = common.count_events()
         run = common.run_load(api_key, path, make, **load)
         run["celery_backlog_at_end"] = common.queue_depth()
+        run["outbox_backlog_at_end"] = common.outbox_depth()
         run["rows_added"] = common.count_events() - before
         expected = run["ok"] * (batch_size or 1)
         run["rows_match_responses"] = run["rows_added"] == expected

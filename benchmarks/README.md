@@ -15,6 +15,7 @@ volume, and deletes it afterwards. The rate limit is raised only there, through
 |---|---|
 | `bench_ingest.py` | Single-event and 500-event batch ingest, with Celery (`celery`) or without (`inline`) |
 | `bench_idempotency.py` | 40 simultaneous duplicates for each of 100 keys |
+| `bench_outbox.py` | Worker drain rate, and delay from ingest to processed |
 | `compare.py --base <commit> --label <name>` | Two commits, run alternately. Use this for before/after claims |
 | `bench_analytics.py` | `/analytics/summary` cache miss vs hit on 1M rows |
 

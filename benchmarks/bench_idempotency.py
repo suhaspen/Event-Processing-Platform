@@ -7,8 +7,6 @@ import threading
 import time
 import uuid
 
-import redis
-
 import common
 
 
@@ -55,8 +53,7 @@ def main() -> None:
             "SELECT idempotency_key, count(*) FROM events "
             "WHERE idempotency_key = ANY(%s) GROUP BY 1", (keys,))
         rows = dict(cur.fetchall())
-    counter = redis.Redis(port=common.REDIS_PORT, db=common.CACHE_DB).get(
-        "platform:events_ingested_total")
+    common.wait_for_outbox()
     flat = [x for v in answers.values() for x in v]
     result = {
         "requests": len(flat),
@@ -68,7 +65,7 @@ def main() -> None:
             if len(v) == a.duplicates and len({i for _, i, _ in v}) == 1 and v[0][1] is not None),
         "keys_with_exactly_one_created_response": sum(
             1 for v in answers.values() if sum(1 for _, _, d in v if d is False) == 1),
-        "ingest_counter": int(counter or 0),
+        "processed_counter": common.processed_count(),
         "wall_s": round(wall, 2),
         "latency_ms": common.latency_ms(latencies),
     }
