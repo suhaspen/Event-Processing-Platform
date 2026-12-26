@@ -34,6 +34,7 @@ Copy `.env.example` to `.env`. Important variables:
 | `READINESS_REQUIRE_REDIS` | If `true`, `/health/ready` is 503 when Redis is down |
 | `ANALYTICS_PREWARM_WINDOW_HOURS` | Comma-separated floats for worker pre-warm (e.g. `1,24`) |
 | `OUTBOX_*` | Batch size, lease, attempts, backoff and polling of the outbox worker |
+| `METRICS_TOKEN` | If set, Prometheus must send it as a bearer token to read `/metrics` |
 | `ANALYTICS_CACHE_TTL_SECONDS` | Redis TTL for aggregate JSON payloads |
 
 ## API (`/api/v1`)
@@ -58,13 +59,14 @@ Copy `.env.example` to `.env`. Important variables:
 
 ## Docker Compose
 
-Full stack (API + Postgres + Redis + worker):
+Full stack (API, Postgres, Redis, workers, Prometheus and Grafana):
 
 ```bash
 docker compose up --build
 ```
 
 - API: `http://localhost:8000`
+- Grafana dashboard: `http://localhost:3000`; Prometheus: `http://localhost:9090` (both on this machine only)
 - Postgres: `localhost:5432`, database **`event_platform`**
 - Override `SECRET_KEY` via environment when deploying.
 
@@ -116,7 +118,8 @@ CI runs both sets against service containers.
 - **Processing order** is not guaranteed across workers or retries.
 - **Stale analytics:** a read that starts before an ingest commits can still cache the old totals just after invalidation. They last at most `ANALYTICS_CACHE_TTL_SECONDS`.
 - **Old timestamps:** `occurred_at` values sent with a UTC offset before the conversion fix were stored without it, and cannot be corrected because the offset was not kept.
-- **`/metrics`** is unauthenticated and reports the total event count across users.
+- **Metrics:** `/api/v1/metrics` (JSON) is unauthenticated and reports the total event count across users. So is `/metrics` (Prometheus) unless `METRICS_TOKEN` is set.
+- **One API process:** HTTP and cache metrics live in that process's memory. Running several uvicorn workers would need `prometheus_client`'s multiprocess mode.
 - **Cache invalidation:** `SCAN` for `analytics:<user>:*` walks the whole keyspace, so it gets expensive at very large key counts.
 - **Blocking handlers:** route handlers are sync; heavy work is partially offloaded via **Celery** when configured.
 
@@ -140,6 +143,16 @@ docker compose exec outbox-worker python -m app.workers.outbox replay --all
 
 Processors live in `app/services/processors/`: **ingestion counters**, and optional **pairwise scoring** (env-gated).
 Run more workers with `docker compose up --scale outbox-worker=3`.
+
+## Monitoring
+
+`GET /metrics` serves Prometheus metrics. The Grafana dashboard shows request rate, p50/p95 latency,
+error rate, cache hit rate, outbox depth, age of the oldest pending event, processed events, retries and dead letters.
+
+- **Outbox figures come from PostgreSQL**, read by the API on each scrape. They stay correct when workers crash, restart or are all down. Each scrape scans the outbox table.
+- **Routes are labelled by template** (`/api/v1/events/{event_id}`), so ids never create new series.
+- **p50 and p95 are estimates** interpolated from histogram buckets. Use `benchmarks/` for exact figures.
+- Grafana allows viewing without a login. Set `GRAFANA_ADMIN_PASSWORD` before exposing it anywhere.
 
 ## Offline ML training
 

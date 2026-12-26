@@ -1,0 +1,147 @@
+{
+  "recorded_at": "2026-12-26T03:45:02+00:00",
+  "commits": {
+    "base": "b2bbc1b61007fc2d760ac6a9f862118396045529",
+    "head": "a2b12f3ea39984883b0be30b0a5190cff1d535ca"
+  },
+  "mode": "inline",
+  "rounds": 3,
+  "environment": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "logical_cpus": 4,
+    "memory_gb": 15.7,
+    "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "postgres": "16.16 (Debian 16.16-1.pgdg13+1)",
+    "synchronous_commit": "on",
+    "redis": "7.4.12",
+    "topology": "client, API (1 uvicorn process), workers, Postgres and Redis share one machine"
+  },
+  "summary": {
+    "single_c8_requests_per_s": {
+      "base": 172.7,
+      "head": 170.6,
+      "change_pct": -1.2,
+      "ranges_overlap": true
+    },
+    "single_c8_p95_ms": {
+      "base": 56.2,
+      "head": 56.71,
+      "change_pct": 0.9,
+      "ranges_overlap": true
+    },
+    "batch500_c1_events_per_s": {
+      "base": 6420.5,
+      "head": 6259.8,
+      "change_pct": -2.5,
+      "ranges_overlap": true
+    },
+    "batch500_c1_p50_ms": {
+      "base": 64.8,
+      "head": 64.19,
+      "change_pct": -0.9,
+      "ranges_overlap": true
+    },
+    "batch500_c4_events_per_s": {
+      "base": 9329.4,
+      "head": 9227.2,
+      "change_pct": -1.1,
+      "ranges_overlap": true
+    },
+    "batch500_c4_p50_ms": {
+      "base": 213.57,
+      "head": 209.67,
+      "change_pct": -1.8,
+      "ranges_overlap": true
+    },
+    "outbox_drain_5000_events_per_s": {
+      "base": 7979.5,
+      "head": 7712.2,
+      "change_pct": -3.3,
+      "ranges_overlap": true
+    },
+    "outbox_drain_20000_events_per_s": {
+      "base": 5590.1,
+      "head": 6066.2,
+      "change_pct": 8.5,
+      "ranges_overlap": true
+    },
+    "outbox_drain_100000_events_per_s": {
+      "base": 4725.8,
+      "head": 7969.1,
+      "change_pct": 68.6,
+      "ranges_overlap": false
+    }
+  },
+  "runs": {
+    "base": [
+      {
+        "single_c8_requests_per_s": 172.7,
+        "single_c8_p95_ms": 56.2,
+        "batch500_c1_events_per_s": 6420.5,
+        "batch500_c1_p50_ms": 63.78,
+        "batch500_c4_events_per_s": 9609.6,
+        "batch500_c4_p50_ms": 204.81,
+        "outbox_drain_5000_events_per_s": 7979.5,
+        "outbox_drain_20000_events_per_s": 5737.5,
+        "outbox_drain_100000_events_per_s": 5023.8
+      },
+      {
+        "single_c8_requests_per_s": 174.4,
+        "single_c8_p95_ms": 55.38,
+        "batch500_c1_events_per_s": 6309.1,
+        "batch500_c1_p50_ms": 64.8,
+        "batch500_c4_events_per_s": 9329.4,
+        "batch500_c4_p50_ms": 213.57,
+        "outbox_drain_5000_events_per_s": 8015.3,
+        "outbox_drain_20000_events_per_s": 5488.2,
+        "outbox_drain_100000_events_per_s": 4725.8
+      },
+      {
+        "single_c8_requests_per_s": 164.5,
+        "single_c8_p95_ms": 58.93,
+        "batch500_c1_events_per_s": 6430.9,
+        "batch500_c1_p50_ms": 67.56,
+        "batch500_c4_events_per_s": 8747.9,
+        "batch500_c4_p50_ms": 221.56,
+        "outbox_drain_5000_events_per_s": 7268.4,
+        "outbox_drain_20000_events_per_s": 5590.1,
+        "outbox_drain_100000_events_per_s": 4455.2
+      }
+    ],
+    "head": [
+      {
+        "single_c8_requests_per_s": 172.4,
+        "single_c8_p95_ms": 56.26,
+        "batch500_c1_events_per_s": 6259.8,
+        "batch500_c1_p50_ms": 64.16,
+        "batch500_c4_events_per_s": 9142.9,
+        "batch500_c4_p50_ms": 210.56,
+        "outbox_drain_5000_events_per_s": 7682.8,
+        "outbox_drain_20000_events_per_s": 6164.4,
+        "outbox_drain_100000_events_per_s": 7971.7
+      },
+      {
+        "single_c8_requests_per_s": 170.6,
+        "single_c8_p95_ms": 56.71,
+        "batch500_c1_events_per_s": 6359.3,
+        "batch500_c1_p50_ms": 64.19,
+        "batch500_c4_events_per_s": 9473.1,
+        "batch500_c4_p50_ms": 209.67,
+        "outbox_drain_5000_events_per_s": 8446.8,
+        "outbox_drain_20000_events_per_s": 6066.2,
+        "outbox_drain_100000_events_per_s": 7969.1
+      },
+      {
+        "single_c8_requests_per_s": 168.0,
+        "single_c8_p95_ms": 57.49,
+        "batch500_c1_events_per_s": 6106.9,
+        "batch500_c1_p50_ms": 68.58,
+        "batch500_c4_events_per_s": 9227.2,
+        "batch500_c4_p50_ms": 204.84,
+        "outbox_drain_5000_events_per_s": 7712.2,
+        "outbox_drain_20000_events_per_s": 5415.8,
+        "outbox_drain_100000_events_per_s": 7088.1
+      }
+    ]
+  }
+}

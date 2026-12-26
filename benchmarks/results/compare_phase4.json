@@ -1,0 +1,135 @@
+{
+  "recorded_at": "2026-12-26T03:50:27+00:00",
+  "commits": {
+    "base": "1293701d8a90c938650c79c5245ab0cdf433c769",
+    "head": "a2b12f3ea39984883b0be30b0a5190cff1d535ca"
+  },
+  "mode": "inline",
+  "rounds": 3,
+  "environment": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "logical_cpus": 4,
+    "memory_gb": 15.7,
+    "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "postgres": "16.16 (Debian 16.16-1.pgdg13+1)",
+    "synchronous_commit": "on",
+    "redis": "7.4.12",
+    "topology": "client, API (1 uvicorn process), workers, Postgres and Redis share one machine"
+  },
+  "summary": {
+    "single_c8_requests_per_s": {
+      "base": 170.9,
+      "head": 172.1,
+      "change_pct": 0.7,
+      "ranges_overlap": true
+    },
+    "single_c8_p95_ms": {
+      "base": 56.31,
+      "head": 56.03,
+      "change_pct": -0.5,
+      "ranges_overlap": true
+    },
+    "batch500_c1_events_per_s": {
+      "base": 6689.0,
+      "head": 6389.8,
+      "change_pct": -4.5,
+      "ranges_overlap": true
+    },
+    "batch500_c1_p50_ms": {
+      "base": 63.02,
+      "head": 63.76,
+      "change_pct": 1.2,
+      "ranges_overlap": true
+    },
+    "batch500_c4_events_per_s": {
+      "base": 9445.1,
+      "head": 9422.9,
+      "change_pct": -0.2,
+      "ranges_overlap": true
+    },
+    "batch500_c4_p50_ms": {
+      "base": 202.94,
+      "head": 206.46,
+      "change_pct": 1.7,
+      "ranges_overlap": false
+    },
+    "summary_miss_24h_p50_ms": {
+      "base": 21.24,
+      "head": 21.36,
+      "change_pct": 0.6,
+      "ranges_overlap": true
+    },
+    "summary_miss_744h_p50_ms": {
+      "base": 121.09,
+      "head": 120.21,
+      "change_pct": -0.7,
+      "ranges_overlap": true
+    }
+  },
+  "runs": {
+    "base": [
+      {
+        "single_c8_requests_per_s": 167.0,
+        "single_c8_p95_ms": 58.14,
+        "batch500_c1_events_per_s": 6689.0,
+        "batch500_c1_p50_ms": 66.99,
+        "batch500_c4_events_per_s": 9132.4,
+        "batch500_c4_p50_ms": 202.94,
+        "summary_miss_24h_p50_ms": 21.67,
+        "summary_miss_744h_p50_ms": 123.99
+      },
+      {
+        "single_c8_requests_per_s": 172.6,
+        "single_c8_p95_ms": 55.62,
+        "batch500_c1_events_per_s": 6677.8,
+        "batch500_c1_p50_ms": 63.02,
+        "batch500_c4_events_per_s": 9667.7,
+        "batch500_c4_p50_ms": 204.72,
+        "summary_miss_24h_p50_ms": 20.53,
+        "summary_miss_744h_p50_ms": 121.09
+      },
+      {
+        "single_c8_requests_per_s": 170.9,
+        "single_c8_p95_ms": 56.31,
+        "batch500_c1_events_per_s": 6968.6,
+        "batch500_c1_p50_ms": 63.02,
+        "batch500_c4_events_per_s": 9445.1,
+        "batch500_c4_p50_ms": 197.16,
+        "summary_miss_24h_p50_ms": 21.24,
+        "summary_miss_744h_p50_ms": 120.31
+      }
+    ],
+    "head": [
+      {
+        "single_c8_requests_per_s": 171.1,
+        "single_c8_p95_ms": 56.05,
+        "batch500_c1_events_per_s": 6116.2,
+        "batch500_c1_p50_ms": 67.05,
+        "batch500_c4_events_per_s": 8983.7,
+        "batch500_c4_p50_ms": 215.96,
+        "summary_miss_24h_p50_ms": 21.49,
+        "summary_miss_744h_p50_ms": 120.21
+      },
+      {
+        "single_c8_requests_per_s": 172.1,
+        "single_c8_p95_ms": 56.03,
+        "batch500_c1_events_per_s": 6908.5,
+        "batch500_c1_p50_ms": 63.0,
+        "batch500_c4_events_per_s": 9422.9,
+        "batch500_c4_p50_ms": 206.46,
+        "summary_miss_24h_p50_ms": 20.85,
+        "summary_miss_744h_p50_ms": 119.8
+      },
+      {
+        "single_c8_requests_per_s": 173.4,
+        "single_c8_p95_ms": 55.5,
+        "batch500_c1_events_per_s": 6389.8,
+        "batch500_c1_p50_ms": 63.76,
+        "batch500_c4_events_per_s": 9726.4,
+        "batch500_c4_p50_ms": 204.78,
+        "summary_miss_24h_p50_ms": 21.36,
+        "summary_miss_744h_p50_ms": 120.93
+      }
+    ]
+  }
+}
