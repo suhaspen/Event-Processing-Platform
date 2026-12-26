@@ -107,7 +107,13 @@ def test_broker_failure_after_commit_falls_back_to_inline(
     from app.workers.tasks import post_ingestion_analytics_task
 
     # Port 1 refuses connections, so this exercises the real client, not a mock.
-    dead = Celery("dead", broker="redis://127.0.0.1:1/0", backend="redis://127.0.0.1:1/0")
+    # It must not become the current app, or the patch below lands on its copy of the task.
+    dead = Celery(
+        "dead",
+        broker="redis://127.0.0.1:1/0",
+        backend="redis://127.0.0.1:1/0",
+        set_as_current=False,
+    )
     dead.conf.broker_transport_options = celery_app.conf.broker_transport_options
 
     @dead.task(name="dead", ignore_result=post_ingestion_analytics_task.ignore_result)
