@@ -5,9 +5,9 @@ FastAPI service for **ingesting append-only domain events**, persisting them in 
 ## Architecture (high level)
 
 1. **Client** → `POST /api/v1/events` (or `/batch`) with `X-API-Key`.
-2. **EventIngestionService** normalizes payload, enforces **idempotency** (`user_id` + `idempotency_key`), inserts `events`, runs **processors** (Redis counters; optional pairwise ML), persists `event_processor_results`.
-3. **Analytics invalidation**: inline Redis `SCAN` delete, **or** enqueue **`post_ingestion_analytics_task`** when `CELERY_BROKER_URL` is set (worker invalidates and **pre-warms** windows from `ANALYTICS_PREWARM_WINDOW_HOURS`).
-4. **Reads**: `GET /analytics/*` uses Redis cache + Postgres aggregates + optional `analytics_snapshots` rows.
+2. **EventIngestionService** normalizes payload, enforces **idempotency** (a partial unique index on user and `idempotency_key`), inserts `events`, runs **processors** (Redis counters; optional pairwise ML), persists `event_processor_results`.
+3. **Analytics invalidation**, after the transaction commits: inline Redis `SCAN` delete of that user's keys, **or** enqueue **`post_ingestion_analytics_task`** when `CELERY_BROKER_URL` is set (worker invalidates and **pre-warms** windows from `ANALYTICS_PREWARM_WINDOW_HOURS`).
+4. **Reads**: `GET /analytics/*` uses Redis cache + Postgres aggregates + optional `analytics_snapshots` rows. Every read is limited to the caller's own events; another user's event returns 404.
 
 
 ## Stack
@@ -83,13 +83,38 @@ docker compose up --build
 2. `POST /api/v1/events` with header `X-API-Key: <api_key>` and JSON body `{ "event_type": "order.placed", "payload": { "sku": "a" } }`.
 3. `GET /api/v1/analytics/summary?window_hours=24` — cached after first miss; worker may have pre-warmed windows if Celery is enabled.
 
-Tests use SQLite + dependency overrides (processors disabled, Redis optional, auth rate limits no-op).
+## Database migrations
+
+Alembic owns the schema; the API no longer creates tables at startup. Compose runs migrations
+before the API and worker start. Outside Compose, run:
+
+```bash
+alembic upgrade head
+```
+
+A database created by an older version of this app is adopted by the first migration with its data intact.
+
+## Tests
+
+`python -m pytest` runs the unit tests on in-memory SQLite. Tests in `tests/integration` need real
+PostgreSQL and Redis, and are skipped unless both are configured. They **wipe** the database they are given,
+so its name must end in `_test`:
+
+```bash
+TEST_DATABASE_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/event_platform_test \
+TEST_REDIS_URL=redis://localhost:6379/15 python -m pytest
+```
+
+CI runs both sets against service containers.
 
 ## Limitations / future work
 
-- **Schema migrations:** `create_all` on startup is dev-friendly; production should use **Alembic** revisions.
-- **Idempotency:** application-level check; concurrent duplicate keys can still race without a DB uniqueness constraint.
-- **Cache invalidation:** `SCAN` on `analytics:*` is simple but can be expensive at very large key counts.
+- **Idempotency:** the unique index guarantees one row per user and key, even for simultaneous requests. A replay returns the original event and does not check that the payload matches.
+- **Overlapping batches:** concurrent batches that share idempotency keys in a different order can deadlock; PostgreSQL aborts one and it returns 500. Nothing is partially written, so retrying is safe.
+- **Stale analytics:** a read that starts before an ingest commits can still cache the old totals just after invalidation. They last at most `ANALYTICS_CACHE_TTL_SECONDS`.
+- **Old timestamps:** `occurred_at` values sent with a UTC offset before the conversion fix were stored without it, and cannot be corrected because the offset was not kept.
+- **`/metrics`** is unauthenticated and reports the total event count across users.
+- **Cache invalidation:** `SCAN` for `analytics:<user>:*` walks the whole keyspace, so it gets expensive at very large key counts.
 - **Blocking handlers:** route handlers are sync; heavy work is partially offloaded via **Celery** when configured.
 
 ## Post-ingestion processors
