@@ -12,6 +12,10 @@ services:
   redis:
     container_name: epp-bench-redis
     ports: !override ["56379:6379"]
+  migrate:
+    container_name: epp-bench-migrate
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/event_platform_bench
   api:
     container_name: epp-bench-api
     ports: !override ["58000:8000"]

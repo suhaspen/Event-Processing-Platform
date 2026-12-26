@@ -7,9 +7,6 @@ from app.api.middleware import RequestContextMiddleware
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.logging_config import configure_logging
-from app.db.session import Base, engine
-from app.db import models  # noqa: F401  - register ORM metadata
-from app.models import user  # noqa: F401  - users table for FKs
 
 
 def _parse_cors_origins(raw: str) -> list[str]:
@@ -70,7 +67,6 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     def on_startup() -> None:
         configure_logging()
-        Base.metadata.create_all(bind=engine)
 
     return app
 
