@@ -86,6 +86,7 @@ def ingest_event(
     result = service.ingest_one(body)
     row = result.record
     db.commit()
+    service.refresh_analytics([result])
     db.refresh(row)
     logger.info(
         "ingested event id=%s type=%s user_id=%s created=%s",
@@ -125,6 +126,7 @@ def ingest_events_batch(
     )
     results = service.ingest_batch(body)
     db.commit()
+    service.refresh_analytics(results)
     created = sum(1 for r in results if r.newly_created)
     deduped = sum(1 for r in results if not r.newly_created)
     out_items: List[EventOut] = []

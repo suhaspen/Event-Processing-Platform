@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 
 @shared_task(
     bind=True,
+    ignore_result=True,  # nothing reads it, and subscribing blocks if the backend is down
     autoretry_for=(redis.RedisError, ConnectionError, OSError),
     retry_backoff=True,
     retry_backoff_max=60,

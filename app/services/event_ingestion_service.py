@@ -37,7 +37,7 @@ class EventIngestionService:
     3. Persist the event (``INSERT``).
     4. Run registered processors (counters, optional domain extensions, …) and persist
        each ``ProcessorResult`` to ``event_processor_results``.
-    5. Invalidate read-side analytics cache (aggregates are recomputed on next query).
+    5. The caller commits, then calls ``refresh_analytics`` to drop stale cached aggregates.
 
     Pairwise scoring and other optional processors must not be required for steps 1–3.
     """
@@ -59,12 +59,7 @@ class EventIngestionService:
         self._analytics = analytics
         self._redis = redis_client
 
-    def ingest_one(
-        self,
-        data: EventCreate,
-        *,
-        defer_cache_invalidation: bool = False,
-    ) -> IngestResult:
+    def ingest_one(self, data: EventCreate) -> IngestResult:
         event_type, source, payload, occurred_at = EventNormalizer.normalize(data)
 
         row, created = self._repo.insert(
@@ -77,8 +72,6 @@ class EventIngestionService:
         )
         if created:
             self._run_processors(row)
-            if not defer_cache_invalidation:
-                self._refresh_analytics()
         elif data.idempotency_key:
             logger.info(
                 "idempotent replay event_id=%s key=%s",
@@ -90,14 +83,17 @@ class EventIngestionService:
         return IngestResult(record=row, newly_created=created)
 
     def ingest_batch(self, batch: EventBatchCreate) -> List[IngestResult]:
-        out = [self.ingest_one(item, defer_cache_invalidation=True) for item in batch.events]
-        if any(r.newly_created for r in out):
-            self._refresh_analytics()
-        return out
+        return [self.ingest_one(item) for item in batch.events]
 
-    def _refresh_analytics(self) -> None:
-        """Drop this user's cached aggregates, via Celery when it is configured."""
-        if self._analytics is None:
+    def refresh_analytics(self, results: Sequence[IngestResult]) -> None:
+        """
+        Drop this user's cached aggregates if any result is a new event.
+
+        Call only after the transaction commits. Earlier, a concurrent read could re-cache
+        the old totals, or a worker could pre-warm the cache without the new rows.
+        Never raises: the events are already stored, and the cache expires by itself.
+        """
+        if self._analytics is None or not any(r.newly_created for r in results):
             return
         if not get_settings().celery_broker_url:
             self._analytics.invalidate_cache()
@@ -105,7 +101,13 @@ class EventIngestionService:
         import app.workers.celery_app  # noqa: F401  # registers default Celery app
         from app.workers.tasks import post_ingestion_analytics_task
 
-        post_ingestion_analytics_task.delay(self._user_id)
+        try:
+            # No publish retries: they would hold the request open while the broker is down.
+            post_ingestion_analytics_task.apply_async((self._user_id,), retry=False)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("enqueue failed, invalidating inline: %s", exc)
+            self._analytics.invalidate_cache()
+            return
         logger.info("enqueued post_ingestion_analytics_task", extra={"component": "ingestion"})
 
     def _run_processors(self, row: EventRecord) -> None:
