@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import random
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 import pytest
 from sqlalchemy import event, text
 
 from app.api import deps
 from app.main import app
+from app.repositories.event_repository import EventRepository, NewEvent
 from app.services.processors.registry import build_default_processors
 
 OWNER = {"X-API-Key": "tester-key"}
@@ -95,7 +98,7 @@ def test_statement_count_does_not_grow_with_batch_size(pg_client, pg_engine, red
 
 @pytest.mark.parametrize("order", ["opposite", "shuffled"])
 def test_overlapping_concurrent_batches(pg_client, pg_engine, order) -> None:
-    """Without a consistent lock order these batches deadlock in PostgreSQL."""
+    """Correct results under contention. The lock order itself is proven by the next test."""
     batches, rounds, size = 8, 5, 100
     barrier = threading.Barrier(batches, timeout=30)
 
@@ -125,3 +128,44 @@ def test_overlapping_concurrent_batches(pg_client, pg_engine, order) -> None:
         created[i["idempotency_key"]] = created.get(i["idempotency_key"], 0) + (not i["deduplicated"])
     assert all(len(v) == 1 for v in ids.values())
     assert set(created.values()) == {1}
+
+
+def test_batch_takes_key_locks_in_sorted_order(pg_sessions, pg_engine) -> None:
+    """
+    Forces the interleaving that deadlocks if a batch inserts keys in request order.
+
+    A holds "m". B, sent as z, m, a, blocks on "m". A then needs "z": had B inserted "z"
+    first, each would now wait for the other.
+    """
+
+    def insert(db, keys: list[str]) -> list[bool]:
+        rows = [NewEvent("t", None, {}, datetime(2026, 1, 1), k) for k in keys]
+        return [created for _, created in EventRepository(db).insert_batch(rows, user_id=1)]
+
+    def run_b() -> list[bool]:
+        with pg_sessions() as db:
+            created = insert(db, ["z", "m", "a"])
+            db.commit()
+            return created
+
+    def b_is_blocked() -> bool:
+        with pg_engine.connect() as conn:
+            return conn.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                )
+            ).scalar_one() == 1
+
+    with ThreadPoolExecutor(1) as pool, pg_sessions() as a:
+        assert insert(a, ["m"]) == [True]
+        b = pool.submit(run_b)
+        deadline = time.monotonic() + 10
+        while not b_is_blocked():
+            assert time.monotonic() < deadline, "B never blocked on A's key"
+            time.sleep(0.01)
+        assert insert(a, ["z"]) == [True]
+        a.commit()
+        # B lost "z" and "m" to A, and still created "a".
+        assert b.result(timeout=10) == [False, False, True]
+    assert _count(pg_engine) == 3
