@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -69,7 +69,14 @@ class EventOut(BaseModel):
         default=False,
         description="True when this response replayed an existing idempotency key.",
     )
-    processor_outputs: List[ProcessorOutputOut] = Field(default_factory=list)
+    processing_status: Literal["pending", "processed", "dead_lettered"] = Field(
+        default="pending",
+        description="Processors run after ingest; poll ``GET /events/{id}`` for the outcome.",
+    )
+    processor_outputs: List[ProcessorOutputOut] = Field(
+        default_factory=list,
+        description="Filled in by ``GET /events/{id}`` once processed; empty elsewhere.",
+    )
 
 
 class EventListResponse(BaseModel):

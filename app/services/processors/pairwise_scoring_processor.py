@@ -11,10 +11,10 @@ import numpy as np
 from pydantic import ValidationError
 
 from app.core.config import get_settings
+from app.db.models import EventRecord
 from app.schemas.pairwise_ml import PairwiseMetricsRequest
 from app.services.processors.base_processor import (
     BaseProcessor,
-    ProcessingContext,
     ProcessorResult,
 )
 from app.services.processors.pairwise_feature_mapper import (
@@ -106,31 +106,23 @@ class PairwiseScoringProcessor(BaseProcessor):
     def name(self) -> str:
         return "pairwise_scoring"
 
-    def should_process(self, ctx: ProcessingContext) -> bool:
+    def should_process(self, event: EventRecord) -> bool:
         settings = get_settings()
         if not settings.enable_pairwise_scoring_processor:
             return False
         allowed = {t.strip() for t in settings.pairwise_scoring_event_types.split(",") if t.strip()}
-        return ctx.event.event_type in allowed
+        return event.event_type in allowed
 
-    def process(self, ctx: ProcessingContext) -> ProcessorResult:
+    def process(self, event: EventRecord) -> ProcessorResult:
         try:
-            payload = PairwiseMetricsRequest.model_validate(ctx.event.payload)
+            payload = PairwiseMetricsRequest.model_validate(event.payload)
         except ValidationError as exc:
             return ProcessorResult(
                 processor_name=self.name,
                 skipped=True,
                 message=f"payload not pairwise-shaped: {exc}",
             )
-        try:
-            feats, p_p, p_c, mode, ver = _get_scorer().score(payload)
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("pairwise scoring failed")
-            return ProcessorResult(
-                processor_name=self.name,
-                skipped=True,
-                message=str(exc),
-            )
+        feats, p_p, p_c, mode, ver = _get_scorer().score(payload)
         return ProcessorResult(
             processor_name=self.name,
             skipped=False,

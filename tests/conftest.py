@@ -72,8 +72,6 @@ def _test_app_db() -> Generator[None, None, None]:
         return AnalyticsService(db, user_id=user.id, redis_client=None)
 
     app.dependency_overrides[deps.get_analytics_service] = _analytics
-    app.dependency_overrides[deps.get_processor_chain] = lambda: []
-    app.dependency_overrides[deps.get_redis_optional] = lambda: None
 
     yield
 

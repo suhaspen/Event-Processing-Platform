@@ -4,21 +4,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
-import redis
-from sqlalchemy.orm import Session
-
 from app.db.models import EventRecord
-
-
-@dataclass
-class ProcessingContext:
-    """
-    Everything a processor needs after the event row exists in the DB (post-flush).
-    """
-
-    event: EventRecord
-    session: Session
-    redis_client: Optional[redis.Redis] = None
 
 
 @dataclass
@@ -29,13 +15,17 @@ class ProcessorResult:
     skipped: bool = False
     output: Dict[str, Any] = field(default_factory=dict)
     message: Optional[str] = None
+    # Processed-event counts to add, by event type
+    counts: Dict[str, int] = field(default_factory=dict)
 
 
 class BaseProcessor(ABC):
     """
-    Pluggable unit of work triggered after an event is stored.
+    Pluggable unit of work run by the outbox worker after an event commits.
 
-    Implementations should be side-effect safe when ``should_process`` is false.
+    An event can be processed more than once if a worker dies, so processors must not act
+    on the outside world. They describe their effects in the result, and the worker commits
+    those together with the removal of the event from the outbox.
     """
 
     @property
@@ -43,9 +33,9 @@ class BaseProcessor(ABC):
     def name(self) -> str:
         """Stable identifier stored with persisted outputs."""
 
-    def should_process(self, ctx: ProcessingContext) -> bool:
+    def should_process(self, event: EventRecord) -> bool:
         return True
 
     @abstractmethod
-    def process(self, ctx: ProcessingContext) -> ProcessorResult:
-        """Execute logic; return structured output for auditing / downstream use."""
+    def process(self, event: EventRecord) -> ProcessorResult:
+        """Return the outcome. Raise to have the event retried later."""

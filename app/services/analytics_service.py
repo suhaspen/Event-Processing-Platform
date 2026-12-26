@@ -16,6 +16,11 @@ logger = logging.getLogger(__name__)
 _ANALYTICS_KEY_PREFIX = "analytics:"
 
 
+def _refresh_key(user_id: int) -> str:
+    """Marks a scheduled refresh. Outside ``analytics:`` so invalidation leaves it alone."""
+    return f"analytics-refresh:{user_id}"
+
+
 def invalidate_analytics_cache_remote(client: redis.Redis, user_id: int) -> None:
     """
     Delete one user's cached aggregate keys (used by API workers and Celery tasks).
@@ -36,6 +41,8 @@ def run_post_ingestion_analytics_maintenance(user_id: int) -> None:
     from app.services.redis_client import get_redis_client
 
     r = get_redis_client()
+    # Before reading anything: events committed from here on schedule their own refresh.
+    r.delete(_refresh_key(user_id))
     invalidate_analytics_cache_remote(r, user_id)
     logger.info(
         "post_ingestion_analytics maintenance: cache invalidated",
@@ -128,6 +135,26 @@ class AnalyticsService:
             invalidate_analytics_cache_remote(self._redis, self._user_id)
         except redis.RedisError as exc:
             logger.warning("redis invalidate failed: %s", exc)
+
+    def begin_refresh(self) -> bool:
+        """Reserve this user's next cache refresh; False if one is already scheduled."""
+        if self._redis is None:
+            return True
+        # Expires in case the task is lost, so refreshes resume.
+        ttl_ms = int((self._settings.analytics_refresh_delay_seconds + 10) * 1000)
+        try:
+            return bool(self._redis.set(_refresh_key(self._user_id), 1, nx=True, px=ttl_ms))
+        except redis.RedisError as exc:
+            logger.warning("redis refresh marker failed: %s", exc)
+            return True
+
+    def end_refresh(self) -> None:
+        if self._redis is None:
+            return
+        try:
+            self._redis.delete(_refresh_key(self._user_id))
+        except redis.RedisError as exc:
+            logger.warning("redis refresh marker failed: %s", exc)
 
     def summary(self, window_hours: float) -> AnalyticsSummary:
         cache_key = f"{_ANALYTICS_KEY_PREFIX}{self._user_id}:summary:{window_hours}"

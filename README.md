@@ -1,13 +1,14 @@
 # Event Processing & Analytics Platform
 
-FastAPI service for **ingesting append-only domain events**, persisting them in **PostgreSQL**, running an optional **post-ingestion processor chain**, exposing **Redis-backed analytics** with **snapshot audit rows**, and optional **Celery** maintenance after ingest (cache invalidate + aggregate pre-warm).
+FastAPI service for **ingesting append-only domain events**, persisting them in **PostgreSQL**, running a **processor chain** through a **transactional outbox**, exposing **Redis-backed analytics** with **snapshot audit rows**, and optional **Celery** maintenance after ingest (cache invalidate + aggregate pre-warm).
 
 ## Architecture (high level)
 
 1. **Client** → `POST /api/v1/events` (or `/batch`) with `X-API-Key`.
-2. **EventIngestionService** normalizes payload, enforces **idempotency** (a partial unique index on user and `idempotency_key`), inserts `events`, runs **processors** (Redis counters; optional pairwise ML), persists `event_processor_results`.
-3. **Analytics invalidation**, after the transaction commits: inline Redis `SCAN` delete of that user's keys, **or** enqueue **`post_ingestion_analytics_task`** when `CELERY_BROKER_URL` is set (worker invalidates and **pre-warms** windows from `ANALYTICS_PREWARM_WINDOW_HOURS`).
-4. **Reads**: `GET /analytics/*` uses Redis cache + Postgres aggregates + optional `analytics_snapshots` rows. Every read is limited to the caller's own events; another user's event returns 404.
+2. **EventIngestionService** normalizes payload, enforces **idempotency** (a partial unique index on user and `idempotency_key`), and inserts `events` plus an `event_outbox` row in one transaction. The response reports `processing_status: "pending"`.
+3. **Outbox worker** (`python -m app.workers.outbox run`) claims queued events, runs the **processors**, and commits their results, counters and the removal from the outbox together.
+4. **Analytics invalidation**, after the transaction commits: inline Redis `SCAN` delete of that user's keys, **or** enqueue **`post_ingestion_analytics_task`** when `CELERY_BROKER_URL` is set (worker invalidates and **pre-warms** windows from `ANALYTICS_PREWARM_WINDOW_HOURS`). Ingests by one user within `ANALYTICS_REFRESH_DELAY_SECONDS` share a single task.
+5. **Reads**: `GET /analytics/*` uses Redis cache + Postgres aggregates + optional `analytics_snapshots` rows. Every read is limited to the caller's own events; another user's event returns 404.
 
 
 ## Stack
@@ -32,6 +33,7 @@ Copy `.env.example` to `.env`. Important variables:
 | `RATE_LIMIT_*` / `AUTH_RATE_LIMIT_*` | Redis fixed-window limits |
 | `READINESS_REQUIRE_REDIS` | If `true`, `/health/ready` is 503 when Redis is down |
 | `ANALYTICS_PREWARM_WINDOW_HOURS` | Comma-separated floats for worker pre-warm (e.g. `1,24`) |
+| `OUTBOX_*` | Batch size, lease, attempts, backoff and polling of the outbox worker |
 | `ANALYTICS_CACHE_TTL_SECONDS` | Redis TTL for aggregate JSON payloads |
 
 ## API (`/api/v1`)
@@ -110,15 +112,34 @@ CI runs both sets against service containers.
 ## Limitations / future work
 
 - **Idempotency:** the unique index guarantees one row per user and key, even for simultaneous requests. A replay returns the original event and does not check that the payload matches.
+- **SQLite** can ingest and read, but the outbox worker needs PostgreSQL.
+- **Processing order** is not guaranteed across workers or retries.
 - **Stale analytics:** a read that starts before an ingest commits can still cache the old totals just after invalidation. They last at most `ANALYTICS_CACHE_TTL_SECONDS`.
 - **Old timestamps:** `occurred_at` values sent with a UTC offset before the conversion fix were stored without it, and cannot be corrected because the offset was not kept.
 - **`/metrics`** is unauthenticated and reports the total event count across users.
 - **Cache invalidation:** `SCAN` for `analytics:<user>:*` walks the whole keyspace, so it gets expensive at very large key counts.
 - **Blocking handlers:** route handlers are sync; heavy work is partially offloaded via **Celery** when configured.
 
-## Post-ingestion processors
+## Event processing
 
-See `app/services/processors/` — default order: **ingestion counters** (Redis), **pairwise scoring** (optional, env-gated). Outputs land in `event_processor_results`.
+`POST /events` returns before processors run. Poll `GET /events/{id}`: `processing_status` moves from
+`pending` to `processed` (with `processor_outputs`) or `dead_lettered`.
+
+- **Delivery is at-least-once; effects are applied once.** An event is run again if its worker dies, but results, counters and the outbox delete commit in one transaction. This covers PostgreSQL only: a processor that called an outside service would need its own idempotency key.
+- **Claiming:** `FOR UPDATE SKIP LOCKED`, then a lease (`OUTBOX_LEASE_SECONDS`). If a worker crashes, others claim its events when the lease ends. A random lease token stops a worker that was only slow from committing work another has taken over.
+- **Retries:** exponential backoff with full jitter. Attempts are counted when an event is claimed, so one that crashes its worker still runs out of them. Retried events are claimed one at a time.
+- **Dead letters:** after `OUTBOX_MAX_ATTEMPTS`. Inspect and replay them with:
+
+```bash
+docker compose exec outbox-worker python -m app.workers.outbox dead
+```
+
+```bash
+docker compose exec outbox-worker python -m app.workers.outbox replay --all
+```
+
+Processors live in `app/services/processors/`: **ingestion counters**, and optional **pairwise scoring** (env-gated).
+Run more workers with `docker compose up --scale outbox-worker=3`.
 
 ## Offline ML training
 

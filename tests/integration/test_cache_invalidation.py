@@ -126,3 +126,35 @@ def test_broker_failure_after_commit_falls_back_to_inline(
     assert r.status_code == 200
     assert invalidations == [1]
     assert time.monotonic() - start < 1
+
+
+def test_ingests_share_one_scheduled_refresh(pg_client, redis_client, monkeypatch) -> None:
+    from app.services import analytics_service, redis_client as redis_module
+    import app.db.session as db_session
+    import app.workers.celery_app  # noqa: F401  - binds the task to the real Celery app
+    from app.workers.tasks import post_ingestion_analytics_task
+
+    scheduled: list[int] = []
+    monkeypatch.setattr(
+        post_ingestion_analytics_task,
+        "apply_async",
+        lambda args, **options: scheduled.append(args[0]),
+    )
+    monkeypatch.setattr(get_settings(), "celery_broker_url", "redis://unused")
+
+    for _ in range(5):
+        pg_client.post("/api/v1/events", json=_event(), headers=OWNER)
+    pg_client.post("/api/v1/events", json=_event(), headers=OTHER)
+    assert scheduled == [1, 2]  # one per user, not one per event
+
+    # Once the refresh starts, it may miss later events, so they must schedule another.
+    monkeypatch.setattr(redis_module, "get_redis_client", lambda: redis_client)
+    get_db = next(d for d in pg_client.app.dependency_overrides if d.__name__ == "get_db")
+    sessions = pg_client.app.dependency_overrides[get_db]
+    monkeypatch.setattr(db_session, "SessionLocal", lambda: next(sessions()))
+    analytics_service.run_post_ingestion_analytics_maintenance(1)
+    assert _summary(pg_client, OWNER) | {"cached": True, "total_events": 5} == _summary(
+        pg_client, OWNER
+    )
+    pg_client.post("/api/v1/events", json=_event(), headers=OWNER)
+    assert scheduled == [1, 2, 1]

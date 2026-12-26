@@ -75,7 +75,8 @@ def pg_sessions(pg_engine) -> sessionmaker:
     with factory() as db:
         db.execute(
             text(
-                "TRUNCATE users, events, event_processor_results, analytics_snapshots "
+                "TRUNCATE users, events, event_processor_results, analytics_snapshots, "
+                "event_outbox, event_counters "
                 "RESTART IDENTITY CASCADE"
             )
         )
@@ -108,6 +109,5 @@ def pg_client(_test_app_db, pg_sessions, redis_client) -> TestClient:
 
     app.dependency_overrides[get_db] = _get_db
     app.dependency_overrides[deps.get_analytics_service] = _analytics
-    app.dependency_overrides[deps.get_redis_optional] = lambda: redis_client
     del app.dependency_overrides[deps.get_current_api_user]
     return TestClient(app)

@@ -9,9 +9,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.deps import DBSessionDep
 from app.api.middleware import HTTP_REQUESTS_REDIS_KEY
 from app.core.config import get_settings
+from app.repositories.event_counter_repository import EventCounterRepository
 from app.repositories.event_repository import EventRepository
 from app.schemas.analytics import SystemMetrics
-from app.services.processors.analytics_rollup_processor import EVENTS_INGESTED_KEY
 from app.services.redis_client import get_redis_client
 
 router = APIRouter(tags=["system"])
@@ -94,11 +94,10 @@ def system_metrics(db: DBSessionDep) -> SystemMetrics:
     total = repo.count_all()
     redis_ok = _check_redis()
     http_total = _redis_int(HTTP_REQUESTS_REDIS_KEY) if redis_ok else None
-    ingest_total = _redis_int(EVENTS_INGESTED_KEY) if redis_ok else None
     return SystemMetrics(
         events_total=total,
         redis_connected=redis_ok,
         cache_ttl_seconds=settings.analytics_cache_ttl_seconds,
         http_requests_total=http_total,
-        events_ingested_counter=ingest_total,
+        events_ingested_counter=EventCounterRepository(db).total(),
     )

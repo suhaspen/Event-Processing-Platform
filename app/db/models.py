@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String, func, literal, text
+from sqlalchemy import JSON, BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint, func, literal, text
 
 from app.db.session import Base
 from app.models import user  # noqa: F401  - foreign keys below need the users table registered
@@ -54,6 +54,39 @@ class EventProcessorResult(Base):
     output_json = Column(JSON, nullable=False)
     message = Column(String(512), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "event_id", "processor_name", name="uq_event_processor_results_event_processor"
+        ),
+    )
+
+
+class EventOutbox(Base):
+    """Events awaiting processing; see ``OutboxRepository``. Deleted once processed."""
+
+    __tablename__ = "event_outbox"
+
+    event_id = Column(Integer, ForeignKey("events.id"), primary_key=True, autoincrement=False)
+    attempts = Column(Integer, server_default="0", nullable=False)
+    available_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    lease_token = Column(String(32), nullable=True)
+    last_error = Column(String(512), nullable=True)
+    dead_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_event_outbox_due", available_at, postgresql_where=text("dead_at IS NULL")),
+    )
+
+
+class EventCounter(Base):
+    """Processed events per type, updated in the transaction that finishes them."""
+
+    __tablename__ = "event_counters"
+
+    event_type = Column(String(128), primary_key=True)
+    processed = Column(BigInteger, nullable=False)
 
 
 class AnalyticsSnapshotRecord(Base):

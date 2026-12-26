@@ -82,6 +82,18 @@ class Settings(BaseSettings):
     # Comma-separated hours for worker pre-warm after cache invalidation (e.g. "1,24")
     analytics_prewarm_window_hours: str = "1,24"
 
+    # Outbox worker (app/workers/outbox.py)
+    outbox_batch_size: int = 100
+    # How long a worker may hold events; also how long a crashed worker's events wait
+    outbox_lease_seconds: float = 60
+    outbox_max_attempts: int = 8
+    outbox_backoff_base_seconds: float = 2
+    outbox_backoff_cap_seconds: float = 300
+    outbox_poll_seconds: float = 0.5
+
+    # With Celery, a user's cache is refreshed at most once per this many seconds
+    analytics_refresh_delay_seconds: float = 1
+
     # ML model configuration
     #
     # These map directly to the requested environment variables.

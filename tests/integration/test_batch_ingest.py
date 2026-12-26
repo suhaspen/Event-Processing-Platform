@@ -10,10 +10,7 @@ from datetime import datetime
 import pytest
 from sqlalchemy import event, text
 
-from app.api import deps
-from app.main import app
 from app.repositories.event_repository import EventRepository, NewEvent
-from app.services.processors.registry import build_default_processors
 
 OWNER = {"X-API-Key": "tester-key"}
 OTHER = {"X-API-Key": "other-key"}
@@ -73,7 +70,6 @@ def test_same_keys_from_another_user_are_new(pg_client, pg_engine) -> None:
 
 
 def test_statement_count_does_not_grow_with_batch_size(pg_client, pg_engine, redis_client) -> None:
-    app.dependency_overrides[deps.get_processor_chain] = build_default_processors
     statements: list[str] = []
 
     def record(conn, cursor, statement, params, context, executemany) -> None:
@@ -90,10 +86,11 @@ def test_statement_count_does_not_grow_with_batch_size(pg_client, pg_engine, red
         large = cost(["dup", "dup"] + [f"l{i}" for i in range(498)])
     finally:
         event.remove(pg_engine, "before_cursor_execute", record)
-    assert large <= small + 1  # +1: only the second batch has to look up a stored duplicate
+    # +2: only the second batch has a stored duplicate, whose row and status it looks up.
+    assert large <= small + 2
     assert large <= 8
-    # Processor results are still written, once per new event.
-    assert _count(pg_engine, "event_processor_results") == _count(pg_engine) == 507
+    # Every new event is queued for processing exactly once.
+    assert _count(pg_engine, "event_outbox") == _count(pg_engine) == 507
 
 
 @pytest.mark.parametrize("order", ["opposite", "shuffled"])

@@ -1,7 +1,6 @@
 import logging
-from typing import Annotated, List, Optional
+from typing import Annotated
 
-import redis
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer, APIKeyHeader
 from sqlalchemy.orm import Session
@@ -11,32 +10,12 @@ from app.core.security import decode_token
 from app.db.session import get_db
 from app.models.user import User
 from app.services.analytics_service import AnalyticsService
-from app.services.processors.base_processor import BaseProcessor
-from app.services.processors.registry import build_default_processors
 from app.services.redis_client import get_redis_client
 
 logger = logging.getLogger(__name__)
 
 DBSessionDep = Annotated[Session, Depends(get_db)]
 APIKeyHeaderDep = APIKeyHeader(name="X-API-Key", auto_error=False)
-
-
-def get_processor_chain() -> List[BaseProcessor]:
-    """Pluggable processors run after each event is stored (see ``EventIngestionService``)."""
-    return build_default_processors()
-
-
-def get_redis_optional() -> Optional[redis.Redis]:
-    """
-    Redis client for ingestion-side processors. Returns None if Redis is unreachable
-    so ingestion still succeeds without counters.
-    """
-    try:
-        r = get_redis_client()
-        r.ping()
-        return r
-    except Exception:
-        return None
 
 
 def get_current_user(

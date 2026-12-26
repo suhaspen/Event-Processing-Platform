@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import List
+from typing import List, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Security, status
 
@@ -11,13 +11,13 @@ from app.api.deps import (
     DBSessionDep,
     get_analytics_service,
     get_current_api_user,
-    get_processor_chain,
-    get_redis_optional,
     rate_limiter,
 )
+from app.db.models import EventProcessorResult
 from app.models.user import User
 from app.processing.event_normalizer import to_naive_utc
 from app.repositories.event_repository import EventRepository
+from app.repositories.outbox_repository import OutboxRepository
 from app.repositories.processor_result_repository import ProcessorResultRepository
 from app.schemas.events import (
     EventBatchCreate,
@@ -28,8 +28,7 @@ from app.schemas.events import (
     ProcessorOutputOut,
 )
 from app.services.analytics_service import AnalyticsService
-from app.services.event_ingestion_service import EventIngestionService
-from app.services.processors.base_processor import BaseProcessor
+from app.services.event_ingestion_service import EventIngestionService, IngestResult
 
 logger = logging.getLogger(__name__)
 
@@ -39,15 +38,15 @@ router = APIRouter(prefix="/events", tags=["events"])
 def _event_to_out(
     row,
     *,
-    include_processor_outputs: bool,
-    db,
+    processing_status: str,
     deduplicated: bool = False,
+    outputs: Sequence[EventProcessorResult] = (),
 ) -> EventOut:
-    outputs: List[ProcessorOutputOut] = []
-    if include_processor_outputs:
-        repo = ProcessorResultRepository(db)
-        for r in repo.list_for_event(row.id):
-            outputs.append(
+    return EventOut.model_validate(row).model_copy(
+        update={
+            "deduplicated": deduplicated,
+            "processing_status": processing_status,
+            "processor_outputs": [
                 ProcessorOutputOut(
                     processor_name=r.processor_name,
                     skipped=r.skipped,
@@ -55,11 +54,19 @@ def _event_to_out(
                     message=r.message,
                     created_at=r.created_at,
                 )
-            )
-    base = EventOut.model_validate(row)
-    return base.model_copy(
-        update={"processor_outputs": outputs, "deduplicated": deduplicated},
+                for r in outputs
+            ],
+        },
     )
+
+
+def _ingest_statuses(db, results: Sequence[IngestResult]) -> dict[int, str]:
+    """New events are pending by definition; only duplicates need a lookup."""
+    status = {r.record.id: "pending" for r in results if r.newly_created}
+    known = {r.record.id for r in results} - set(status)
+    if known:
+        status.update(OutboxRepository(db).statuses(list(known)))
+    return status
 
 
 @router.post(
@@ -73,15 +80,11 @@ def ingest_event(
     api_key: str = Security(APIKeyHeaderDep),
     user: User = Depends(get_current_api_user),
     analytics: AnalyticsService = Depends(get_analytics_service),
-    processors: List[BaseProcessor] = Depends(get_processor_chain),
-    redis_client=Depends(get_redis_optional),
 ) -> EventOut:
     service = EventIngestionService(
         db,
         user_id=user.id,
-        processors=processors,
         analytics=analytics,
-        redis_client=redis_client,
     )
     result = service.ingest_one(body)
     row = result.record
@@ -97,8 +100,7 @@ def ingest_event(
     )
     return _event_to_out(
         row,
-        include_processor_outputs=True,
-        db=db,
+        processing_status=_ingest_statuses(db, [result])[row.id],
         deduplicated=not result.newly_created,
     )
 
@@ -114,28 +116,24 @@ def ingest_events_batch(
     api_key: str = Security(APIKeyHeaderDep),
     user: User = Depends(get_current_api_user),
     analytics: AnalyticsService = Depends(get_analytics_service),
-    processors: List[BaseProcessor] = Depends(get_processor_chain),
-    redis_client=Depends(get_redis_optional),
 ) -> EventBatchOut:
     service = EventIngestionService(
         db,
         user_id=user.id,
-        processors=processors,
         analytics=analytics,
-        redis_client=redis_client,
     )
     results = service.ingest_batch(body)
     db.commit()
     service.refresh_analytics(results)
     created = sum(1 for r in results if r.newly_created)
     deduped = sum(1 for r in results if not r.newly_created)
+    statuses = _ingest_statuses(db, results)
     out_items: List[EventOut] = []
     for ir in results:
         out_items.append(
             _event_to_out(
                 ir.record,
-                include_processor_outputs=False,
-                db=db,
+                processing_status=statuses[ir.record.id],
                 deduplicated=not ir.newly_created,
             )
         )
@@ -172,7 +170,11 @@ def get_event(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Event not found",
         )
-    return _event_to_out(row, include_processor_outputs=True, db=db)
+    return _event_to_out(
+        row,
+        processing_status=OutboxRepository(db).statuses([row.id])[row.id],
+        outputs=ProcessorResultRepository(db).list_for_event(row.id),
+    )
 
 
 @router.get(
@@ -203,8 +205,9 @@ def list_events(
         limit=limit,
         offset=offset,
     )
+    statuses = OutboxRepository(db).statuses([i.id for i in items])
     return EventListResponse(
-        items=[_event_to_out(i, include_processor_outputs=False, db=db) for i in items],
+        items=[_event_to_out(i, processing_status=statuses[i.id]) for i in items],
         total=total,
         limit=limit,
         offset=offset,

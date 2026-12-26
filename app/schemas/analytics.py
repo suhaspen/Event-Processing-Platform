@@ -43,7 +43,7 @@ class SystemMetrics(BaseModel):
     )
     events_ingested_counter: Optional[int] = Field(
         default=None,
-        description="From Redis ingestion processor when available.",
+        description="Events processed by the outbox worker.",
     )
 
 
