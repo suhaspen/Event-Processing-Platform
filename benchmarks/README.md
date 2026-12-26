@@ -15,12 +15,15 @@ volume, and deletes it afterwards. The rate limit is raised only there, through
 |---|---|
 | `bench_ingest.py` | Single-event and 500-event batch ingest, with Celery (`celery`) or without (`inline`) |
 | `bench_idempotency.py` | 40 simultaneous duplicates for each of 100 keys |
+| `compare.py --base <commit> --label <name>` | Two commits, run alternately. Use this for before/after claims |
 | `bench_analytics.py` | `/analytics/summary` cache miss vs hit on 1M rows |
 
 ## Reading the numbers
 
 - The load is closed-loop: a client waits for each response before sending again. Latency under
   a fixed arrival rate would be worse than shown once the server saturates.
+- Separate `run_all.py` runs on a shared machine can drift by 10–20% with no code change, so do
+  not subtract one from another. `compare.py` alternates commits to cancel this out.
 - Client, API, worker, Postgres and Redis share one machine and compete for CPU. Compare results
   from the same machine only; these are not capacity estimates.
 - Percentiles are nearest-rank over successful requests. Failures are counted separately.
