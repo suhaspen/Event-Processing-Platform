@@ -16,6 +16,7 @@ from app.api.deps import (
     rate_limiter,
 )
 from app.models.user import User
+from app.processing.event_normalizer import to_naive_utc
 from app.repositories.event_repository import EventRepository
 from app.repositories.processor_result_repository import ProcessorResultRepository
 from app.schemas.events import (
@@ -195,8 +196,8 @@ def list_events(
     items, total = repo.list_events(
         event_type=event_type,
         source=source,
-        since=since,
-        until=until,
+        since=to_naive_utc(since) if since else None,
+        until=to_naive_utc(until) if until else None,
         limit=limit,
         offset=offset,
     )

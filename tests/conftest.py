@@ -8,7 +8,7 @@ from typing import Generator
 os.environ.setdefault("READINESS_REQUIRE_REDIS", "false")
 
 import pytest
-from fastapi import Depends
+from fastapi import Depends, Request
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -16,6 +16,7 @@ from sqlalchemy.pool import StaticPool
 from app.api import deps
 from app.db.session import Base, get_db
 from app.main import app
+from app.models.user import User
 from app.services.analytics_service import AnalyticsService
 
 
@@ -53,12 +54,17 @@ def _test_app_db() -> Generator[None, None, None]:
     app.dependency_overrides[deps.rate_limiter] = _noop_rate_limit
     app.dependency_overrides[deps.auth_rate_limiter] = _noop_auth_rate_limit
 
-    class _FakeUser:
-        id = None
-        email = "tester@example.com"
-        is_active = True
+    with SessionLocal() as db:
+        db.add(User(id=1, email="tester@example.com", hashed_password="x", api_key="tester-key"))
+        db.add(User(id=2, email="other@example.com", hashed_password="x", api_key="other-key"))
+        db.commit()
 
-    app.dependency_overrides[deps.get_current_api_user] = lambda: _FakeUser()
+    def _user(request: Request, db: Session = Depends(get_db)) -> User:
+        """Default to the first user, so tests that do not care can omit the header."""
+        api_key = request.headers.get("X-API-Key", "tester-key")
+        return db.query(User).filter(User.api_key == api_key).one()
+
+    app.dependency_overrides[deps.get_current_api_user] = _user
 
     def _analytics(db: Session = Depends(get_db)) -> AnalyticsService:
         return AnalyticsService(db, redis_client=None)
