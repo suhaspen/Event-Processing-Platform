@@ -78,6 +78,12 @@ class EventOutbox(Base):
 
     __table_args__ = (
         Index("ix_event_outbox_due", available_at, postgresql_where=text("dead_at IS NULL")),
+        # Usually almost empty. Without it, finding retries means reading every new row too.
+        Index(
+            "ix_event_outbox_retry",
+            available_at,
+            postgresql_where=text("dead_at IS NULL AND attempts > 0"),
+        ),
     )
 
 

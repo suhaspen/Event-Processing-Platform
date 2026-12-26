@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from app.repositories.event_counter_repository import EventCounterRepository
 from app.repositories.outbox_repository import OutboxRepository
@@ -219,3 +219,31 @@ def test_backoff_grows_is_jittered_and_capped() -> None:
         delays = [backoff_delay(attempts, cfg) for _ in range(500)]
         assert 0 <= min(delays) and limit * 0.8 < max(delays) <= limit
         assert len(set(delays)) > 400
+
+
+def test_retry_lookup_does_not_scan_the_backlog(pg_sessions, pg_engine) -> None:
+    """It runs on every pass, so scanning would slow the worker most when it is furthest behind."""
+    with pg_engine.begin() as conn:
+        conn.execute(
+            text(
+                "WITH e AS (INSERT INTO events (event_type, payload, occurred_at, created_at) "
+                "SELECT 't', '{}', now(), now() FROM generate_series(1, 5000) RETURNING id) "
+                "INSERT INTO event_outbox (event_id) SELECT id FROM e"
+            )
+        )
+        conn.execute(text("ANALYZE event_outbox"))
+
+    plans: list[str] = []
+
+    def explain(conn, cursor, statement, parameters, context, executemany):
+        if "event_outbox" in statement:
+            cursor.execute("EXPLAIN " + statement, parameters)
+            plans.append("\n".join(row[0] for row in cursor.fetchall()))
+
+    event.listen(pg_engine, "before_cursor_execute", explain)
+    try:
+        OutboxWorker(pg_sessions, [], OutboxConfig()).claim(retries=True, limit=1)
+    finally:
+        event.remove(pg_engine, "before_cursor_execute", explain)
+    assert len(plans) == 2
+    assert [p for p in plans if "Seq Scan on event_outbox" in p] == []
