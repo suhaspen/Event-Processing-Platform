@@ -54,6 +54,14 @@ services:
     container_name: event-platform-worker
     command: >
       celery -A app.workers.celery_app worker --loglevel=info
+    # The image's HEALTHCHECK probes the API port, which the worker does not serve.
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      start_period: 20s
+      start_interval: 3s
+      retries: 3
     environment:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/event_platform
       REDIS_URL: redis://redis:6379/0
