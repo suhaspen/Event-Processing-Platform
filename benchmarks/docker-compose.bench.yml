@@ -1,0 +1,28 @@
+# Benchmark overlay: separate project, ports, database and volume, so benchmarks
+# never touch development data. Raises the rate limit for benchmarks only.
+# Used by run_all.py; see README.md.
+services:
+  postgres:
+    container_name: epp-bench-postgres
+    environment:
+      POSTGRES_DB: event_platform_bench
+    ports: !override ["55432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d event_platform_bench"]
+  redis:
+    container_name: epp-bench-redis
+    ports: !override ["56379:6379"]
+  api:
+    container_name: epp-bench-api
+    ports: !override ["58000:8000"]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/event_platform_bench
+      RATE_LIMIT_REQUESTS_PER_WINDOW: "1000000000"
+      # An empty value disables Celery (inline cache invalidation).
+      CELERY_BROKER_URL: ${BENCH_CELERY_BROKER_URL-redis://redis:6379/1}
+  worker:
+    container_name: epp-bench-worker
+    healthcheck:
+      disable: true  # each ping starts a Python process, which would add CPU noise
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/event_platform_bench

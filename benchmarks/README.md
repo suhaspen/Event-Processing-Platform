@@ -1,0 +1,28 @@
+# Benchmarks
+
+```bash
+python benchmarks/run_all.py --label my-run
+```
+
+Needs Docker, plus `requirements.txt` installed on the host. Commit first: each result file
+records the commit, whether the tree had uncommitted changes, hardware, dataset and concurrency.
+
+`run_all.py` starts a separate Compose project (`epp-bench`) with its own ports, database and
+volume, and deletes it afterwards. The rate limit is raised only there, through
+`RATE_LIMIT_REQUESTS_PER_WINDOW` in `docker-compose.bench.yml`.
+
+| Script | Measures |
+|---|---|
+| `bench_ingest.py` | Single-event and 500-event batch ingest, with Celery (`celery`) or without (`inline`) |
+| `bench_idempotency.py` | 40 simultaneous duplicates for each of 100 keys |
+| `bench_analytics.py` | `/analytics/summary` cache miss vs hit on 1M rows |
+
+## Reading the numbers
+
+- The load is closed-loop: a client waits for each response before sending again. Latency under
+  a fixed arrival rate would be worse than shown once the server saturates.
+- Client, API, worker, Postgres and Redis share one machine and compete for CPU. Compare results
+  from the same machine only; these are not capacity estimates.
+- Percentiles are nearest-rank over successful requests. Failures are counted separately.
+- Headline figures are the median of the runs; every run is kept in the JSON.
+- `client_cpu_cores` near 1.0 means the Python load generator limited the result.
