@@ -79,6 +79,7 @@ services:
       start_interval: 2s
       retries: 3
     environment:
+      OUTBOX_METRICS_PORT: "9100"  # reachable inside the Compose network only
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/event_platform
     depends_on:
       migrate:
@@ -114,5 +115,31 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: event-platform-prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: event-platform-grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # Viewing needs no login; the port is only published on this machine.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/event-platform.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
 volumes:
   pgdata:
+  promdata:

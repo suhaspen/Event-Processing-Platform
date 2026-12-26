@@ -20,10 +20,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Sequence
 
+from prometheus_client import start_http_server
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.metrics import OUTBOX_EVENTS
 from app.db.models import EventProcessorResult, EventRecord
 from app.repositories.event_counter_repository import EventCounterRepository
 from app.repositories.outbox_repository import Claim, OutboxRepository
@@ -96,6 +98,9 @@ class OutboxWorker:
                 limit=limit, lease_seconds=self._cfg.lease_seconds, retries=retries
             )
             db.commit()
+        if retries and buried:
+            OUTBOX_EVENTS.labels("dead_lettered").inc(buried)
+        OUTBOX_EVENTS.labels("lease_expired").inc(claim.lease_expired)
         return claim
 
     def process(self, claim: Claim) -> None:
@@ -111,9 +116,12 @@ class OutboxWorker:
                     self.process(Claim(claim.token, [event_id]))
                 return
             with self._sessions() as db:
-                for event_id, attempts in OutboxRepository(db).lock_claimed(claim).items():
+                failed = [
                     self._record_failure(db, event_id, attempts, exc)
+                    for event_id, attempts in OutboxRepository(db).lock_claimed(claim).items()
+                ]
                 db.commit()
+            self._count(failed)
 
     def _process_together(self, claim: Claim) -> None:
         with self._sessions() as db:
@@ -125,6 +133,7 @@ class OutboxWorker:
                 return
 
             done: List[int] = []
+            failed: List[str] = []
             results: List[dict] = []
             counts: Counter[str] = Counter()
             events = db.scalars(
@@ -134,7 +143,7 @@ class OutboxWorker:
                 try:
                     outcome = self._run_processors(event)
                 except Exception as exc:  # noqa: BLE001
-                    self._record_failure(db, event.id, owned[event.id], exc)
+                    failed.append(self._record_failure(db, event.id, owned[event.id], exc))
                     continue
                 done.append(event.id)
                 for r in outcome:
@@ -154,21 +163,30 @@ class OutboxWorker:
             # Last, because it locks rows that every worker updates.
             EventCounterRepository(db).add(counts)
             db.commit()
+        self._count(["processed"] * len(done) + failed)
+
+    @staticmethod
+    def _count(outcomes: Sequence[str]) -> None:
+        """Update metrics, after the commit so they never count work that was rolled back."""
+        for outcome, n in Counter(outcomes).items():
+            OUTBOX_EVENTS.labels(outcome).inc(n)
 
     def _run_processors(self, event: EventRecord) -> List[ProcessorResult]:
         return [p.process(event) for p in self._processors if p.should_process(event)]
 
-    def _record_failure(self, db: Session, event_id: int, attempts: int, exc: Exception) -> None:
+    def _record_failure(self, db: Session, event_id: int, attempts: int, exc: Exception) -> str:
+        """Schedule a retry or dead-letter the event; returns the outcome."""
         error = f"{type(exc).__name__}: {exc}"
         outbox = OutboxRepository(db)
         if attempts >= self._cfg.max_attempts:
             logger.error("dead-lettered event %s after %s attempts: %s", event_id, attempts, error)
             outbox.bury(event_id, error=error)
-            return
+            return "dead_lettered"
         delay = backoff_delay(attempts, self._cfg)
         logger.warning("event %s attempt %s failed, retry in %.1fs: %s",
                        event_id, attempts, delay, error)
         outbox.retry_later(event_id, delay_seconds=delay, error=error)
+        return "retried"
 
     def run_forever(self, stop: threading.Event) -> None:
         while not stop.is_set():
@@ -202,6 +220,9 @@ def main() -> None:
         stop = threading.Event()
         for sig in (signal.SIGTERM, signal.SIGINT):
             signal.signal(sig, lambda *_: stop.set())  # finish the current batch, then exit
+        port = get_settings().outbox_metrics_port
+        if port:
+            start_http_server(port)
         logger.info("outbox worker started")
         OutboxWorker(
             SessionLocal, build_default_processors(), OutboxConfig.from_settings()

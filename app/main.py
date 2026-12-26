@@ -2,11 +2,12 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import routes_analytics, routes_auth, routes_events, routes_system
+from app.api import routes_analytics, routes_auth, routes_events, routes_prometheus, routes_system
 from app.api.middleware import RequestContextMiddleware
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.logging_config import configure_logging
+from app.core.metrics import PrometheusMiddleware
 
 
 def _parse_cors_origins(raw: str) -> list[str]:
@@ -29,6 +30,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(PrometheusMiddleware)  # last added is outermost, so it times everything
 
     @app.exception_handler(AppError)
     async def app_error_handler(_request, exc: AppError) -> JSONResponse:
@@ -63,6 +65,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_events.router, prefix=settings.api_v1_prefix)
     app.include_router(routes_analytics.router, prefix=settings.api_v1_prefix)
     app.include_router(routes_system.router, prefix=settings.api_v1_prefix)
+    app.include_router(routes_prometheus.router)  # /metrics
 
     @app.on_event("startup")
     def on_startup() -> None:

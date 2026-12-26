@@ -27,6 +27,11 @@ services:
   outbox-worker:
     environment:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/event_platform_bench
+  # Scraping would add load that earlier commits did not have.
+  prometheus:
+    profiles: ["not-in-benchmarks"]
+  grafana:
+    profiles: ["not-in-benchmarks"]
   worker:
     container_name: epp-bench-worker
     healthcheck:

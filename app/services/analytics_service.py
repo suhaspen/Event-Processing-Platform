@@ -7,6 +7,7 @@ from typing import List, Optional
 import redis
 
 from app.core.config import get_settings
+from app.core.metrics import ANALYTICS_CACHE
 from app.repositories.analytics_snapshot_repository import AnalyticsSnapshotRepository
 from app.repositories.event_repository import EventRepository
 from app.schemas.analytics import AnalyticsByType, AnalyticsSummary, TypeCount
@@ -108,10 +109,12 @@ class AnalyticsService:
         if self._redis is None:
             return None
         try:
-            return self._redis.get(key)
+            value = self._redis.get(key)
         except redis.RedisError as exc:
             logger.warning("redis get failed: %s", exc)
-            return None
+            value = None
+        ANALYTICS_CACHE.labels("miss" if value is None else "hit").inc()
+        return value
 
     def _cache_set(self, key: str, value: str) -> None:
         if self._redis is None:

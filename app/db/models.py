@@ -73,6 +73,7 @@ class EventOutbox(Base):
     lease_token = Column(String(32), nullable=True)
     last_error = Column(String(512), nullable=True)
     dead_at = Column(DateTime(timezone=True), nullable=True)
+    # When it was queued; replaying a dead letter queues it again
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (

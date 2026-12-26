@@ -16,6 +16,15 @@ class Claim:
 
     token: str
     event_ids: List[int]
+    # How many of them another worker had leased and never finished
+    lease_expired: int = 0
+
+
+@dataclass(frozen=True)
+class OutboxStats:
+    pending: int
+    oldest_age: float
+    dead: int
 
 
 @dataclass(frozen=True)
@@ -60,6 +69,17 @@ class OutboxRepository:
             status[event_id] = "pending" if dead_at is None else "dead_lettered"
         return status
 
+    def stats(self) -> OutboxStats:
+        row = self._session.execute(
+            text(
+                "SELECT count(*) FILTER (WHERE dead_at IS NULL), "
+                "coalesce(extract(epoch FROM now() - min(created_at) "
+                "FILTER (WHERE dead_at IS NULL)), 0)::float8, "
+                "count(*) FILTER (WHERE dead_at IS NOT NULL) FROM event_outbox"
+            )
+        ).one()
+        return OutboxStats(*row)
+
     def claim(self, *, limit: int, lease_seconds: float, retries: bool) -> Claim:
         """
         Lease due rows. ``attempts`` rises here rather than on failure, so an event that
@@ -72,7 +92,7 @@ class OutboxRepository:
             text(
                 f"""
                 WITH due AS (
-                    SELECT event_id FROM event_outbox
+                    SELECT event_id, lease_token FROM event_outbox
                     WHERE {_DUE} AND (attempts > 0) = :retries
                     ORDER BY available_at
                     LIMIT :limit
@@ -83,12 +103,12 @@ class OutboxRepository:
                     lease_token = :token,
                     available_at = now() + make_interval(secs => :lease)
                 FROM due WHERE o.event_id = due.event_id
-                RETURNING o.event_id
+                RETURNING o.event_id, due.lease_token IS NOT NULL
                 """
             ),
             {"retries": retries, "limit": limit, "token": token, "lease": lease_seconds},
-        )
-        return Claim(token, sorted(rows.scalars()))
+        ).all()
+        return Claim(token, sorted(i for i, _ in rows), sum(expired for _, expired in rows))
 
     def bury_exhausted(self, *, max_attempts: int) -> int:
         """Dead-letter rows whose last allowed attempt ended without a report (a crash)."""
@@ -163,7 +183,7 @@ class OutboxRepository:
         return self._session.execute(
             text(
                 "UPDATE event_outbox SET dead_at = NULL, attempts = 0, last_error = NULL, "
-                f"available_at = now() WHERE dead_at IS NOT NULL {only}"
+                f"available_at = now(), created_at = now() WHERE dead_at IS NOT NULL {only}"
             ),
             {} if event_ids is None else {"ids": list(event_ids)},
         ).rowcount
